@@ -1,0 +1,205 @@
+=====================================================================
+PLANO POR FASES
+=====================================================================
+
+  Entrega: 2 jan 2027, 23:59 (eLearning). Objetivo interno: 31 dez.
+  Apresentação: 11 a 15 jan (todos participam).
+
+
+  RESUMO DAS FASES
+  ---------------------------------------------------------------
+  Fase 0 - Organização e setup ............... 28 nov -> 30 nov
+  Fase 1 - Desenho do sistema ................ 01 dez -> 04 dez
+  Fase 2 - Comunicação e autenticação ........ 05 dez -> 10 dez
+  Fase 3 - Agentes e execução de grafos ...... 11 dez -> 17 dez
+  Fase 4 - Tokens, remoção e consultas ....... 18 dez -> 22 dez
+  Fase 5 - Avançado e testes de desempenho ... 23 dez -> 28 dez
+  Fase 6 - Relatório e entrega ............... 27 dez -> 31 dez
+  Fase 7 - Apresentação ...................... 03 jan -> 10 jan
+  ---------------------------------------------------------------
+
+
+=====================================================================
+FASE 0 - ORGANIZAÇÃO E SETUP                     (28 nov -> 30 nov)
+=====================================================================
+Objetivo: todos com o ambiente pronto e o agente a funcionar.
+
+[X] Inscrever o grupo (4 elementos) no eLearning
+[X] Criar o repositório, o .gitignore e a estrutura de pastas
+    (common/, server/, client/, ui/, tests/, docs/, scripts/)
+[X] Todos instalam o JDK 25 (o agent.jar e o AgentClient.java exigem-no)
+[X] Todos lançam um agente e testam-no com o AgentClient:-> precisamos de 2 terminais: um para o agente e outro para o cliente
+    java -jar agent.jar A 9001 2
+    java AgentClient.java localhost 9001
+  (resposta esperada: cada string vem como "<input>->A")
+[X] Experimentar a opção -i do agente (só responde depois de Enter)
+[X] Decidir como compilar e correr o projeto e escrever isso no README
+
+Concluída quando: todos conseguem fazer clone, compilar e falar com um agente.
+
+
+=====================================================================
+FASE 1 - DESENHO DO SISTEMA (em grupo, sem código)  (01 dez -> 04 dez)
+=====================================================================
+Objetivo: decidir a arquitetura e o protocolo antes de programar,
+para os 4 poderem depois trabalhar em paralelo.
+
+[X] Arquitetura geral: componentes (cliente, biblioteca, servidor, agentes)
+    e como comunicam
+[ ] Protocolo cliente <-> servidor (binário, só Data[Input|Output]Stream):
+    [ ] formato de cada frame (id do pedido + tipo de mensagem + conteúdo)
+    [ ] lista de mensagens, respostas e erros: registo, login, login admin,
+        submeter tarefa, resultado, notificação de bloqueio/retoma,
+        consulta de estado (cliente e admin), adicionar/remover agente,
+        nova janela (cliente / instituição)
+    [ ] representação binária do grafo (etapas com id, tipo e dependências)
+[ ] Modelo de threads do servidor:
+    [ ] leitor + escritor com fila por cada cliente
+        (nenhuma thread escreve em mais do que um socket)
+    [ ] quem executa as etapas e quem fala com os agentes
+[ ] Modelo de threads do cliente (uma só conexão, várias threads, ids de pedido)
+[ ] Estruturas partilhadas e respetivos locks/conditions
+    (pouca contenção, poucas threads acordadas)
+[ ] Como configurar T, LC, LI e as credenciais do admin
+[ ] Sintaxe para escrever um grafo na UI (ex.: ficheiro de texto)
+[ ] Escrever tudo em docs/desenho.txt (serve depois para o relatório)
+[ ] Dividir o trabalho das fases 2 a 4 entre os 4 elementos
+
+Concluída quando: o protocolo e as threads estão escritos e aprovados por todos.    
+
+
+=====================================================================
+FASE 2 - COMUNICAÇÃO E AUTENTICAÇÃO              (05 dez -> 10 dez)
+=====================================================================
+Objetivo: um cliente liga-se ao servidor, regista-se e faz login,
+com a base de comunicação pronta para tudo o resto.
+
+[ ] Código comum: classes das mensagens com serialização/desserialização
+[ ] Código comum: conexão com frames e id de pedido
+[ ] Servidor: aceitar conexões, com thread leitora e escritora por cliente
+[ ] Servidor: registo (nome, password, instituição); criar a instituição com LI
+[ ] Servidor: login; recusar pedidos de clientes não autenticados
+[ ] Servidor: login de administrador
+[ ] Servidor: tratar a desconexão de um cliente
+[ ] Biblioteca cliente: uma conexão + thread dispatcher que entrega
+    cada resposta à thread certa
+[ ] Biblioteca cliente: métodos de registo e login
+[ ] UI: menu inicial (registo/login)
+
+Concluída quando: vários clientes (e o admin) conseguem registar-se e fazer
+login em simultâneo através da UI.
+
+
+=====================================================================
+FASE 3 - AGENTES E EXECUÇÃO DE GRAFOS            (11 dez -> 17 dez)
+=====================================================================
+Objetivo: um cliente submete uma tarefa e recebe o resultado certo.
+É a fase mais importante do projeto.
+
+[ ] Admin regista um agente (tipo, host, porto, N): o servidor abre N conexões
+[ ] Conjunto de conexões livres por tipo; esperar quando não há nenhuma livre
+[ ] Escolher entre vários agentes do mesmo tipo
+[ ] RPC ao agente (int + strings, em ambos os sentidos)
+[ ] Serialização do grafo + mensagem de submissão de tarefa
+[ ] Validar o grafo: acíclico, uma entrada, uma saída, ids únicos
+[ ] Erro se algum tipo de etapa não tiver agentes registados
+[ ] Lançar cada etapa quando as dependências terminam
+    (etapas independentes correm em paralelo)
+[ ] Concatenar os outputs das dependências como input da etapa seguinte
+[ ] Devolver o output final (ou o erro) ao cliente
+[ ] Biblioteca cliente: submeter tarefa (várias threads em simultâneo)
+[ ] UI: submeter tarefa (grafo + input), em background; menu de admin
+    para adicionar agentes
+[ ] Teste: o grafo do enunciado com input ["x"] deve dar
+    ["x->A->B->A", "x->A->C->A"] (por qualquer ordem)
+[ ] Teste: uma tarefa lenta (agente com -i) não bloqueia as outras
+
+Concluída quando: o exemplo do enunciado funciona com vários clientes ao mesmo tempo.
+
+
+=====================================================================
+FASE 4 - TOKENS, REMOÇÃO E CONSULTAS             (18 dez -> 22 dez)
+=====================================================================
+Objetivo: todas as funcionalidades do enunciado implementadas.
+
+Tokens e janelas
+[ ] T, LC e LI configuráveis no servidor
+[ ] Cada etapa consome T tokens do cliente E da instituição
+[ ] A etapa que excede um limite bloqueia até uma nova janela
+[ ] Notificar o cliente quando a tarefa bloqueia e quando retoma
+[ ] Admin inicia uma nova janela para um cliente / uma instituição
+    (acordar só quem pode avançar)
+
+Remoção de agentes
+[ ] Admin remove um agente: não arrancam novas etapas nele
+[ ] Esperar pelos RPCs em curso, fechar as conexões e só depois confirmar
+[ ] Tratar a falha de um agente a meio de um RPC
+
+Consultas de estado
+[ ] Cliente: as suas tarefas em curso e o consumo face aos limites
+[ ] Admin: agentes registados e o seu estado, entre outras informações
+
+Cliente e UI
+[ ] Biblioteca: notificações assíncronas (listener/callback) e restantes métodos
+[ ] UI: menus completos de cliente e de admin; grafos de exemplo em ficheiros
+
+Concluída quando: as funcionalidades 1 a 7 do enunciado funcionam todas pela UI.
+
+
+=====================================================================
+FASE 5 - AVANÇADO E TESTES DE DESEMPENHO         (23 dez -> 28 dez)
+=====================================================================
+Objetivo: fazer o ponto 8 e obter os resultados para o relatório.
+(Época de Natal: combinar antes quem está disponível em que dias.)
+
+Ponto 8 - redução da comunicação com o coordenador
+[ ] Discutir uma solução que NÃO altere o programa "agent"
+[ ] Implementar (se houver tempo) ou pelo menos descrever a proposta
+
+Avaliação de desempenho
+[ ] Scripts para lançar o servidor e vários agentes
+[ ] Programa de testes que gera carga (vários clientes e threads)
+[ ] Cenário: cargas com diferentes tipos de operações
+[ ] Cenário: escalabilidade (aumentar o número de clientes)
+[ ] Cenário: robustez (cliente que não lê as respostas)
+[ ] Medir latência e débito; fazer tabelas e gráficos
+[ ] Se usarmos IA para os testes: guardar os prompts e a validação em docs/ia/
+
+Correções
+[ ] Corrigir os bugs encontrados nos testes
+
+Concluída quando: há resultados medidos e o código está estável.
+
+
+=====================================================================
+FASE 6 - RELATÓRIO E ENTREGA                     (27 dez -> 31 dez)
+=====================================================================
+Objetivo: relatório de no máximo 6 páginas (A4, 11pt, PDF; a capa não
+conta) e entrega feita com folga.
+
+[ ] Capa (nomes e números)
+[ ] Arquitetura (com diagrama)
+[ ] Protocolos (cliente-servidor e servidor-agentes)
+[ ] Concorrência: threads, locks, conditions e justificação das decisões
+[ ] Tokens/janelas e remoção de agentes
+[ ] Ponto 8
+[ ] Resultados dos testes e reflexão sobre eles, ligada às decisões de desenho
+[ ] Revisão por todos + confirmar o limite de páginas
+[ ] Testar a compilação e a execução do zero numa máquina limpa
+[ ] Entregar o código + o PDF no eLearning (até 31 dez; limite: 2 jan, 23:59)
+
+Concluída quando: a entrega está submetida.
+
+
+=====================================================================
+FASE 7 - APRESENTAÇÃO                            (03 jan -> 10 jan)
+=====================================================================
+Objetivo: todos preparados para apresentar e responder sobre qualquer parte.
+
+[ ] Agendar a hora da apresentação (11 a 15 jan)
+[ ] Dividir a apresentação: cada elemento explica uma parte
+[ ] Guião da demo (que agentes lançar, que tarefas submeter, o que mostrar)
+[ ] Cada um estuda o código que os outros fizeram
+[ ] Ensaio geral, com perguntas uns aos outros
+
+Concluída quando: o ensaio corre bem e todos sabem explicar o sistema inteiro.

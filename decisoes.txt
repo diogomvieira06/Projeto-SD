@@ -1,0 +1,42 @@
+modulo do servidor:
+
+cada classe tem o seu proprio lock
+
+-> Utilizadores e instituições (autenticação);
+-> Tokens (consumo por cliente e por instituição, janelas);
+-> Agentes (registo e conexões livres por tipo);
+-> Execução de tarefas (estado de cada grafo em curso);
+-> Sessão de cliente (uma por conexão: leitor, escritor e fila de saída).
+
+Com um único lock global, um cliente a fazer login esperaria por uma etapa a terminar, sem relação nenhuma entre as duas coisas. 
+Com locks separados, operações sobre partes diferentes do sistema não se bloqueiam umas às outras.
+
+===========================================================================================================
+Escolha do agente: esperar pelo tipo (do agente) e nao por um agente em concreto
+EXEMPLO:
+-> A etapa espera pelo tipo, não por um agente concreto. 
+   Uma etapa "B" quer qualquer agente B livre. Se esperasse por um agente específico, podia ficar parada enquanto outro agente B está livre.
+
+------
+Uma Condition por tipo de etapa: Quando se liberta uma conexão de um agente B, faz-se signal() na condition do tipo B.
+
+================================================================================================================
+Outra decisão importante: tokens primeiro, conexão depois. 
+Se uma etapa obtiver a conexão e só depois descobrir que não tem tokens, fica a ocupar uma conexão de agente parada até à nova janela. 
+Isso bloqueia etapas de outros clientes que têm tokens. Verificando os tokens primeiro, uma etapa bloqueada não ocupa recursos de ninguém.
+
+================================================================================================================
+Enquadramento da mensagem: cada mensagem leva o id + tipo + conteudo
+
+[int id][int tipo][conteúdo, que depende do tipo]
+
+->id é gerado pelo cliente
+->o tipo diz como ler o resto da mensagem
+->comprimento dos bytes antes do conteudo ???
+
+
+REGRAS GERAIS:
+->cada pedido recebe exatamente uma resposta: ERRO (por exemplo) e acompanhada com uma string a explicar -> lanca uma excessao com essa mensagem
+->as notificacoes nao tem resposta e usam o id do pedido de submissao a q dizem respeito. Assim o cliente sabe exatamente que tarefa bloqueou ou retomou
+->sem autenticação, só se aceita registo e login. qualquer outro pedido recebe ERRO + mensagem (nao autenticado, por exemplo)
+->nao é preciso mensagem de logout, fechar a conexão chega
