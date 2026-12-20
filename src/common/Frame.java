@@ -5,10 +5,10 @@ public class Frame {
     private final int tipo;
     private final byte[] dados;
 
-    public Frame(int i, int t, byte[] d){
-        this.id = i;
-        this.tipo = t;
-        this.dados = d;
+    public Frame(int id, int tipo, byte[] dados){
+        this.id = id;
+        this.tipo = tipo;
+        this.dados = dados;
     }
 
     public int getId() {return id;}
