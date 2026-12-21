@@ -1,24 +1,39 @@
 package server;
 
-import java.io.*;
-import java.net.*;
+import java.io.IOException;
+import java.net.ServerSocket;
+import java.net.Socket;
 
 public class Servidor {
-
+    private static final int PORTO_POR_DEFEITO = 9000;
+    private static final String ADMIN_USER_POR_DEFEITO = "admin";
+    private static final String ADMIN_PASS_POR_DEFEITO = "admin";
+    private static final int LI_POR_DEFEITO = 100;
 
     public static void main(String[] args) throws IOException {
-        ServerSocket servidor = new ServerSocket(9000); // cria um socket de servidor na porta 9000
-        System.out.println("Servidor iniciado na porta 9000");
+        int porto = args.length >= 1 ? Integer.parseInt(args[0]) : PORTO_POR_DEFEITO;
+        int limiteInstituicao = args.length >= 2 ? Integer.parseInt(args[1]) : LI_POR_DEFEITO;
+        String adminUser = args.length >= 3 ? args[2] : ADMIN_USER_POR_DEFEITO;
+        String adminPassword = args.length >= 4 ? args[3] : ADMIN_PASS_POR_DEFEITO;
 
-        GestorUtilizadores gestorUtilizadores = new GestorUtilizadores(); // cria o gestor de utilizadores
+        GestorInstituicoes gestorInstituicoes = new GestorInstituicoes(limiteInstituicao);
+        GestorUtilizadores gestorUtilizadores = new GestorUtilizadores(gestorInstituicoes);
 
-        while (true) {
-            Socket cliente = servidor.accept(); // bloqueia até que um cliente se ligue
-            System.out.println("Cliente conectado: " + cliente.getInetAddress());
+        try (ServerSocket servidor = new ServerSocket(porto)) {
+            System.out.println("Servidor iniciado na porta " + porto
+                    + " (LI=" + limiteInstituicao + ", admin=" + adminUser + ")");
 
-            ClientHandler client_Handler = new ClientHandler(cliente, gestorUtilizadores); // cria um novo ClientHandler para o cliente
-            Thread t = new Thread(client_Handler);
-            t.start();
+            long contadorClientes = 0;
+            while (true) {
+                Socket cliente = servidor.accept(); // bloqueia até que um cliente se ligue
+                contadorClientes++;
+                System.out.println("Cliente conectado: " + cliente.getInetAddress());
+
+                ClientHandler clientHandler = new ClientHandler(
+                        cliente, gestorUtilizadores, adminUser, adminPassword);
+                Thread t = new Thread(clientHandler, "client-" + contadorClientes);
+                t.start();
+            }
         }
     }
 }

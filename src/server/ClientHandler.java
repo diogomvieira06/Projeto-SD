@@ -1,56 +1,202 @@
 package server;
-import java.net.Socket;
+
 import common.Frame;
-import common.FramedConnection;
-import common.Tipos;
 import common.Mensagens;
+import common.Tipos;
+import java.io.EOFException;
 import java.io.IOException;
+import java.io.UTFDataFormatException;
+import java.net.Socket;
 
 public class ClientHandler implements Runnable {
-    
+    private enum EstadoSessao {
+        NAO_AUTENTICADO,
+        CLIENTE,
+        ADMIN
+    }
+
     private final Socket cliente;
     private final GestorUtilizadores gestor;
+    private final String adminUser;
+    private final String adminPassword;
 
-    public ClientHandler(Socket cliente, GestorUtilizadores gestor) {
+    private EstadoSessao estado = EstadoSessao.NAO_AUTENTICADO;
+    private String nomeUtilizador;
+    private String instituicaoUtilizador;
+
+    public ClientHandler(Socket cliente, GestorUtilizadores gestor, String adminUser, String adminPassword) {
         this.cliente = cliente;
         this.gestor = gestor;
+        this.adminUser = adminUser;
+        this.adminPassword = adminPassword;
     }
 
     @Override
     public void run() {
         System.out.println("A atender cliente: " + cliente.getInetAddress());
+        SessaoCliente sessao = null;
 
         try {
-            FramedConnection fc = new FramedConnection(cliente);
-            while(true) {
-                Frame frame = fc.receive();
-                System.out.println(frame);
-                switch(frame.getTipo()) {
-                    case Tipos.REGISTAR -> {
-                        System.out.println("Pedido de registo recebido");
-                        String[] credenciais = Mensagens.desserializarCredenciais(frame.getDados());
-                        String nome = credenciais[0];
-                        String password = credenciais[1];
-                        String instituicao = credenciais[2];
-                        System.out.println("Nome: " + nome);
-                        System.out.println("Instituicao: " + instituicao);
-                    }
-                    case Tipos.LOGIN -> {
-                        System.out.println("Pedido de login recebido");
-                    }
-                    default -> {
-                        System.out.println("Tipo de pedido desconhecido: " + frame.getTipo());
-                    }
-                }
+            sessao = new SessaoCliente(cliente);
+            sessao.iniciarEscritor();
+
+            while (true) {
+                Frame frame = sessao.receber();
+                processarFrame(sessao, frame);
             }
+        } catch (EOFException e) {
+            System.out.println("Cliente desligou-se: " + cliente.getInetAddress());
         } catch (IOException e) {
             System.err.println("Ligação com o cliente terminada: " + e.getMessage());
         } finally {
-            try {
-                cliente.close();
-            } catch (IOException e) {
-                System.err.println("Erro ao fechar a ligação com o cliente: " + e.getMessage());
+            if (sessao != null) {
+                sessao.fechar();
+                sessao.aguardarEscritor();
+            } else {
+                try {
+                    cliente.close();
+                } catch (IOException e) {
+                    System.err.println("Erro ao fechar a ligação com o cliente: " + e.getMessage());
+                }
             }
         }
+    }
+
+    private void processarFrame(SessaoCliente sessao, Frame frame) throws IOException {
+        int id = frame.getId();
+        int tipo = frame.getTipo();
+
+        switch (tipo) {
+            case Tipos.REGISTAR -> tratarRegisto(sessao, id, frame.getDados());
+            case Tipos.LOGIN -> tratarLogin(sessao, id, frame.getDados());
+            case Tipos.SUBMETER, Tipos.ESTADO_CLIENTE -> {
+                if (estado == EstadoSessao.NAO_AUTENTICADO) {
+                    enviarErro(sessao, id, "Nao autenticado");
+                } else if (estado != EstadoSessao.CLIENTE) {
+                    enviarErro(sessao, id, "Operacao reservada a clientes");
+                } else {
+                    enviarErro(sessao, id, "Operacao ainda nao implementada");
+                }
+            }
+            case Tipos.ADICIONAR_AGENTE,
+                 Tipos.REMOVER_AGENTE,
+                 Tipos.NOVA_JANELA_CLIENTE,
+                 Tipos.NOVA_JANELA_INSTITUICAO,
+                 Tipos.ESTADO_SISTEMA -> {
+                if (estado == EstadoSessao.NAO_AUTENTICADO) {
+                    enviarErro(sessao, id, "Nao autenticado");
+                } else if (estado != EstadoSessao.ADMIN) {
+                    enviarErro(sessao, id, "Acesso reservado ao administrador");
+                } else {
+                    enviarErro(sessao, id, "Operacao ainda nao implementada");
+                }
+            }
+            default -> {
+                if (estado == EstadoSessao.NAO_AUTENTICADO) {
+                    enviarErro(sessao, id, "Nao autenticado");
+                } else {
+                    enviarErro(sessao, id, "Tipo de pedido desconhecido: " + tipo);
+                }
+            }
+        }
+    }
+
+    private void tratarRegisto(SessaoCliente sessao, int id, byte[] dados) throws IOException {
+        if (estado != EstadoSessao.NAO_AUTENTICADO) {
+            enviarErro(sessao, id, "Sessao ja autenticada");
+            return;
+        }
+
+        String[] credenciais = lerCredenciais(sessao, id, dados);
+        if (credenciais == null) {
+            return;
+        }
+
+        String nome = credenciais[0].trim();
+        String password = credenciais[1];
+        String instituicao = credenciais[2].trim();
+
+        if (nome.isEmpty() || password.isEmpty() || instituicao.isEmpty()) {
+            enviarErro(sessao, id, "Nome, password e instituicao sao obrigatorios");
+            return;
+        }
+        if (nome.equals(adminUser)) {
+            enviarErro(sessao, id, "Nome de utilizador reservado");
+            return;
+        }
+
+        boolean registado = gestor.registar(nome, password, instituicao);
+        if (registado) {
+            System.out.println("Utilizador registado: " + nome + " (" + instituicao + ")");
+            enviarOk(sessao, id, "Registo efetuado com sucesso");
+        } else {
+            enviarErro(sessao, id, "Utilizador ja existe");
+        }
+    }
+
+    private void tratarLogin(SessaoCliente sessao, int id, byte[] dados) throws IOException {
+        if (estado != EstadoSessao.NAO_AUTENTICADO) {
+            enviarErro(sessao, id, "Sessao ja autenticada");
+            return;
+        }
+
+        String[] credenciais = lerCredenciais(sessao, id, dados);
+        if (credenciais == null) {
+            return;
+        }
+
+        String nome = credenciais[0].trim();
+        String password = credenciais[1];
+        String instituicao = credenciais[2].trim();
+
+        if (nome.isEmpty() || password.isEmpty()) {
+            enviarErro(sessao, id, "Nome e password sao obrigatorios");
+            return;
+        }
+
+        if (nome.equals(adminUser)) {
+            if (adminPassword.equals(password)) {
+                estado = EstadoSessao.ADMIN;
+                nomeUtilizador = nome;
+                instituicaoUtilizador = "";
+                System.out.println("Administrador autenticado: " + nome);
+                enviarOk(sessao, id, "ADMIN");
+            } else {
+                enviarErro(sessao, id, "Credenciais invalidas");
+            }
+            return;
+        }
+
+        if (instituicao.isEmpty()) {
+            enviarErro(sessao, id, "Instituicao e obrigatoria para clientes");
+            return;
+        }
+
+        if (gestor.autenticar(nome, password, instituicao)) {
+            estado = EstadoSessao.CLIENTE;
+            nomeUtilizador = nome;
+            instituicaoUtilizador = instituicao;
+            System.out.println("Cliente autenticado: " + nome + " (" + instituicao + ")");
+            enviarOk(sessao, id, "CLIENTE");
+        } else {
+            enviarErro(sessao, id, "Credenciais invalidas");
+        }
+    }
+
+    private String[] lerCredenciais(SessaoCliente sessao, int id, byte[] dados) throws IOException {
+        try {
+            return Mensagens.desserializarCredenciais(dados);
+        } catch (EOFException | UTFDataFormatException e) {
+            enviarErro(sessao, id, "Formato de credenciais invalido");
+            return null;
+        }
+    }
+
+    private void enviarOk(SessaoCliente sessao, int id, String mensagem) throws IOException {
+        sessao.enviar(new Frame(id, Tipos.OK, Mensagens.serializarString(mensagem)));
+    }
+
+    private void enviarErro(SessaoCliente sessao, int id, String mensagem) throws IOException {
+        sessao.enviar(new Frame(id, Tipos.ERRO, Mensagens.serializarString(mensagem)));
     }
 }

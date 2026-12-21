@@ -76,10 +76,10 @@ com a base de comunicação pronta para tudo o resto.
 
 [X] Código comum: classes das mensagens com serialização/desserialização
 [X] Código comum: conexão com frames e id de pedido
-[ ] Servidor: aceitar conexões, com thread leitora e escritora por cliente
-[ ] Servidor: registo (nome, password, instituição); criar a instituição com LI
-[ ] Servidor: login; recusar pedidos de clientes não autenticados
-[ ] Servidor: login de administrador
+[X] Servidor: aceitar conexões, com thread leitora e escritora por cliente
+[X] Servidor: registo (nome, password, instituição); criar a instituição com LI
+[X] Servidor: login; recusar pedidos de clientes não autenticados
+[X] Servidor: login de administrador
 [X] Servidor: tratar a desconexão de um cliente
 [ ] Biblioteca cliente: uma conexão + thread dispatcher que entrega
     cada resposta à thread certa
