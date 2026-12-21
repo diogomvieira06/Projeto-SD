@@ -47,7 +47,7 @@ para os 4 poderem depois trabalhar em paralelo.
 [X] Arquitetura geral: componentes (cliente, biblioteca, servidor, agentes)
     e como comunicam
 [ ] Protocolo cliente <-> servidor (binário, só Data[Input|Output]Stream):
-    [ ] formato de cada frame (id do pedido + tipo de mensagem + conteúdo)
+    [X] formato de cada frame (id do pedido + tipo de mensagem + conteúdo)
     [ ] lista de mensagens, respostas e erros: registo, login, login admin,
         submeter tarefa, resultado, notificação de bloqueio/retoma,
         consulta de estado (cliente e admin), adicionar/remover agente,
@@ -74,13 +74,13 @@ FASE 2 - COMUNICAÇÃO E AUTENTICAÇÃO              (05 dez -> 10 dez)
 Objetivo: um cliente liga-se ao servidor, regista-se e faz login,
 com a base de comunicação pronta para tudo o resto.
 
-[ ] Código comum: classes das mensagens com serialização/desserialização
-[ ] Código comum: conexão com frames e id de pedido
+[X] Código comum: classes das mensagens com serialização/desserialização
+[X] Código comum: conexão com frames e id de pedido
 [ ] Servidor: aceitar conexões, com thread leitora e escritora por cliente
 [ ] Servidor: registo (nome, password, instituição); criar a instituição com LI
 [ ] Servidor: login; recusar pedidos de clientes não autenticados
 [ ] Servidor: login de administrador
-[ ] Servidor: tratar a desconexão de um cliente
+[X] Servidor: tratar a desconexão de um cliente
 [ ] Biblioteca cliente: uma conexão + thread dispatcher que entrega
     cada resposta à thread certa
 [ ] Biblioteca cliente: métodos de registo e login

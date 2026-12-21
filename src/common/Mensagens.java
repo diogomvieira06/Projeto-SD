@@ -8,7 +8,7 @@ public final class Mensagens {
         // Construtor privado para evitar instanciamento
     }
 
-    public static byte[] serializarRegisto(String nome, String password, String instituicao) throws IOException {
+    public static byte[] serializarCredenciais(String nome, String password, String instituicao) throws IOException {
         ByteArrayOutputStream buffer = new ByteArrayOutputStream();
         DataOutputStream dataStream = new DataOutputStream(buffer);
 
@@ -19,7 +19,7 @@ public final class Mensagens {
         return buffer.toByteArray(); // toByteArray() retorna o array de bytes do ByteArrayOutputStream
     }
 
-    public static String[] desserializarRegisto(byte[] dados) throws IOException {
+    public static String[] desserializarCredenciais(byte[] dados) throws IOException { 
         ByteArrayInputStream buffer = new ByteArrayInputStream(dados);
         DataInputStream dataStream = new DataInputStream(buffer);
 
@@ -28,5 +28,23 @@ public final class Mensagens {
         String instituicao = dataStream.readUTF();
 
         return new String[]{nome, password, instituicao};
+    }
+
+    public static byte[] serializarString(String string) throws IOException {
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        DataOutputStream dataStream = new DataOutputStream(buffer);
+
+        dataStream.writeUTF(string);
+
+        return buffer.toByteArray();
+    }
+
+    public static String desserializarString (byte[] dados) throws IOException{
+        ByteArrayInputStream buffer = new ByteArrayInputStream(dados);
+        DataInputStream dataStream = new DataInputStream(buffer);
+
+        String string = dataStream.readUTF();
+
+        return string;
     }
 }
