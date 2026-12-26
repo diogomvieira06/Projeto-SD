@@ -1,6 +1,6 @@
 package common;
 
-public final class Tipos {
+public final class Tipos { 
     private Tipos (){}
 
     //pedidos cliente -> servidor

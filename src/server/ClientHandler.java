@@ -186,7 +186,7 @@ public class ClientHandler implements Runnable {
     private String[] lerCredenciais(SessaoCliente sessao, int id, byte[] dados) throws IOException {
         try {
             return Mensagens.desserializarCredenciais(dados);
-        } catch (EOFException | UTFDataFormatException e) {
+        } catch (EOFException | UTFDataFormatException e) { // dados terminaram antes do esperado ou não estão em UTF-8
             enviarErro(sessao, id, "Formato de credenciais invalido");
             return null;
         }

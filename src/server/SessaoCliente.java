@@ -14,7 +14,7 @@ public class SessaoCliente {
     private final FramedConnection conexao;
     private final Queue<Frame> fila;
     private final ReentrantLock l;
-    private final Condition temMensagens;
+    private final Condition temMensagens; // Condição para sinalizar a thread escritora quando existem mensagens na fila
 
     private Thread escritor;
     private boolean fechada;
@@ -51,7 +51,7 @@ public class SessaoCliente {
 
     // Cria e inicia a thread responsável pelo envio das mensagens.
     public void iniciarEscritor() {
-        escritor = new Thread(this::executarEscritor);
+        escritor = new Thread(this::executarEscritor); // A thread executa o método executarEscritor() da própria classe SessaoCliente
         escritor.start();
     }
 

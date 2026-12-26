@@ -6,7 +6,7 @@ import java.util.concurrent.locks.ReentrantLock;
 
 public class GestorInstituicoes {
 
-    private final Map<String, Integer> instituicoes;
+    private final Map<String, Integer> instituicoes;// String é o nome, o int é o numero utilizado de tokens
     private final int limiteInstituicao;
     private final ReentrantLock l;
 

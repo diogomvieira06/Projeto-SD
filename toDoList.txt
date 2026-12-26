@@ -81,10 +81,10 @@ com a base de comunicação pronta para tudo o resto.
 [X] Servidor: login; recusar pedidos de clientes não autenticados
 [X] Servidor: login de administrador
 [X] Servidor: tratar a desconexão de um cliente
-[ ] Biblioteca cliente: uma conexão + thread dispatcher que entrega
+[X] Biblioteca cliente: uma conexão + thread dispatcher que entrega
     cada resposta à thread certa
-[ ] Biblioteca cliente: métodos de registo e login
-[ ] UI: menu inicial (registo/login)
+[X] Biblioteca cliente: métodos de registo e login
+[X] UI: menu inicial (registo/login)
 
 Concluída quando: vários clientes (e o admin) conseguem registar-se e fazer
 login em simultâneo através da UI.

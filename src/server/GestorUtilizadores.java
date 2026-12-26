@@ -23,14 +23,14 @@ public class GestorUtilizadores {
             }
             Utilizador novoUtilizador = new Utilizador(nome, password, instituicao);
             utilizadores.put(nome, novoUtilizador);
-            gestorInstituicoes.garantirInstituicao(instituicao);
+            gestorInstituicoes.garantirInstituicao(instituicao); // Garante que a instituição existe no gestor de instituições, se não existir
             return true;
         } finally {
             l.unlock();
         }
     }
 
-    public boolean autenticar(String nome, String password, String instituicao) {
+    public boolean autenticar(String nome, String password, String instituicao) { // Verifica apenas o utilizador existe (nao é usado para o admin), se a password está correta e se a instituição corresponde
         l.lock();
         try {
             Utilizador u = utilizadores.get(nome);
