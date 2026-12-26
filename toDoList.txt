@@ -96,13 +96,13 @@ FASE 3 - AGENTES E EXECUÇÃO DE GRAFOS            (11 dez -> 17 dez)
 Objetivo: um cliente submete uma tarefa e recebe o resultado certo.
 É a fase mais importante do projeto.
 
-[ ] Admin regista um agente (tipo, host, porto, N): o servidor abre N conexões
-[ ] Conjunto de conexões livres por tipo; esperar quando não há nenhuma livre
-[ ] Escolher entre vários agentes do mesmo tipo
-[ ] RPC ao agente (int + strings, em ambos os sentidos)
-[ ] Serialização do grafo + mensagem de submissão de tarefa
-[ ] Validar o grafo: acíclico, uma entrada, uma saída, ids únicos
-[ ] Erro se algum tipo de etapa não tiver agentes registados
+[] Admin regista um agente (tipo, host, porto, N): o servidor abre N conexões
+[] Conjunto de conexões livres por tipo; esperar quando não há nenhuma livre
+[] Escolher entre vários agentes do mesmo tipo
+[] RPC ao agente (int + strings, em ambos os sentidos)
+[] Serialização do grafo + mensagem de submissão de tarefa
+[] Validar o grafo: acíclico, uma entrada, uma saída, ids únicos
+[] Erro se algum tipo de etapa não tiver agentes registados
 [ ] Lançar cada etapa quando as dependências terminam
     (etapas independentes correm em paralelo)
 [ ] Concatenar os outputs das dependências como input da etapa seguinte

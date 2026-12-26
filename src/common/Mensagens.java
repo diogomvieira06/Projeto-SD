@@ -1,9 +1,14 @@
 package common;
 
 import java.io.*;
+import java.util.ArrayList;
+import java.util.List;
 
 public final class Mensagens {
 
+    public record PedidoAgente(String tipo, String host, int porto, int numConexoes) {}
+    public record PedidoSubmissao(Grafo grafo, List<String> inputs) {}
+    
     private Mensagens() {
         // Construtor privado para evitar instanciamento
     }
