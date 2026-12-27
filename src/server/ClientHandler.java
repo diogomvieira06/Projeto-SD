@@ -17,6 +17,7 @@ public class ClientHandler implements Runnable {
 
     private final Socket cliente;
     private final GestorUtilizadores gestor;
+    private final GestorAgentes gestorAgentes;
     private final String adminUser;
     private final String adminPassword;
 
@@ -24,9 +25,10 @@ public class ClientHandler implements Runnable {
     private String nomeUtilizador;
     private String instituicaoUtilizador;
 
-    public ClientHandler(Socket cliente, GestorUtilizadores gestor, String adminUser, String adminPassword) {
+    public ClientHandler(Socket cliente, GestorUtilizadores gestor, GestorAgentes gestorAgentes, String adminUser, String adminPassword) {
         this.cliente = cliente;
         this.gestor = gestor;
+        this.gestorAgentes = gestorAgentes;
         this.adminUser = adminUser;
         this.adminPassword = adminPassword;
     }
@@ -78,8 +80,8 @@ public class ClientHandler implements Runnable {
                     enviarErro(sessao, id, "Operacao ainda nao implementada");
                 }
             }
-            case Tipos.ADICIONAR_AGENTE,
-                 Tipos.REMOVER_AGENTE,
+            case Tipos.ADICIONAR_AGENTE -> tratarAdicionarAgente(sessao, id, frame.getDados());
+            case Tipos.REMOVER_AGENTE,
                  Tipos.NOVA_JANELA_CLIENTE,
                  Tipos.NOVA_JANELA_INSTITUICAO,
                  Tipos.ESTADO_SISTEMA -> {
@@ -180,6 +182,61 @@ public class ClientHandler implements Runnable {
             enviarOk(sessao, id, "CLIENTE");
         } else {
             enviarErro(sessao, id, "Credenciais invalidas");
+        }
+    }
+
+    private void tratarAdicionarAgente(SessaoCliente sessao, int id, byte[] dados) throws IOException{
+        if (estado == EstadoSessao.NAO_AUTENTICADO){
+            enviarErro(sessao, id, "Nao Autenticado");
+            return;
+        }
+        if(estado != EstadoSessao.ADMIN){
+            enviarErro(sessao, id, "Acesso reservado ao administrador");
+            return;
+        }
+
+        Mensagens.PedidoAgente pedido;
+        try{
+            pedido = Mensagens.desserializarPedidoAgente(dados);
+        } catch (EOFException | UTFDataFormatException e){
+            enviarErro(sessao, id, "Formato de pedido de agente invalido");
+            return;
+        }
+
+        String tipo = pedido.tipo().trim();//trim é para evitar espaços em branco no inicio ou fim do tipo, retorna uma nova string sem espacos
+        String host = pedido.host().trim();
+        int porto = pedido.porto();
+        int n = pedido.numConexoes();
+
+        //validar no servidor
+        if(tipo.isEmpty() || host.isEmpty()){
+            enviarErro(sessao, id, "Tipo e host sao obrigatorios");
+            return;
+        }
+
+        if(porto < 1 || porto > 65535){
+            enviarErro(sessao, id, "porto invalido:" + porto);
+            return;
+        }
+
+        if(n <= 0){
+            enviarErro(sessao, id, "N tem que ser positivo");
+            return;
+        }
+
+        //uma falha a ligar ao agente nao pode fechar a sessao ao admin
+        String erro = null;
+        try{
+            gestorAgentes.registar(tipo, host, porto, n);
+        } catch (IOException e) {
+            erro = e.getMessage();
+        }
+
+        if(erro == null){
+            System.out.println("Agente registado: " + tipo + " em" + host + ":" + porto + "N=" + n + ")");
+            enviarOk(sessao, id, "Agente registado");
+        } else {
+            enviarErro(sessao, id, erro);
         }
     }
 

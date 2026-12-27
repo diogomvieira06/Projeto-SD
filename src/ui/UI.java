@@ -139,7 +139,28 @@ public class UI {
             String opcoes = scanner.nextLine();
             switch (opcoes) {
                 case "1" -> {
-                    System.out.println("Escolheu Adicionar Agente");
+                    System.out.println("Adicionar Agente:");
+                    System.out.print("Tipo de etapa (ex: A): ");
+                    String tipo = scanner.nextLine().trim();
+                    System.out.print("Host [localhost]: ");
+                    String host = scanner.nextLine().trim();
+                    if (host.isEmpty()) host = "localhost";
+                    try {
+                        System.out.print("Porto: ");
+                        int porto = Integer.parseInt(scanner.nextLine().trim());
+                        System.out.print("Numero maximo de etapas concorrentes (N): ");
+                        int n = Integer.parseInt(scanner.nextLine().trim());
+
+                        cliente.adicionarAgente(tipo, host, porto, n);
+                        System.out.println("Agente registado!");
+                    } catch (NumberFormatException e) {
+                        System.out.println("O porto e o N tem de ser numeros inteiros");
+                    } catch (IOException e) {
+                        System.out.println("Erro: " + e.getMessage());
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        return;
+                    }
                 }
                 case "2" -> {
                     System.out.println("Escolheu Remover Agente");

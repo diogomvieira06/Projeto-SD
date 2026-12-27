@@ -2,4 +2,5 @@ out/
 *.class
 .idea/
 .vscode/
-*.iml.DS_Store
+*.iml
+.DS_Store

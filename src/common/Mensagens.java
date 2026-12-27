@@ -35,6 +35,31 @@ public final class Mensagens {
         return new String[]{nome, password, instituicao};
     }
 
+    //serve para eviar ao agente o pedido de registo do agente
+    public static byte[] serializarPedidoAgente(PedidoAgente pedido) throws IOException {
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        DataOutputStream dataStream = new DataOutputStream(buffer);
+
+        dataStream.writeUTF(pedido.tipo());
+        dataStream.writeUTF(pedido.host());
+        dataStream.writeInt(pedido.porto());
+        dataStream.writeInt(pedido.numConexoes());
+
+        return buffer.toByteArray();
+    }
+
+    //serve para receber do agente o pedido de registo do agente
+    public static PedidoAgente desserializarPedidoAgente(byte[] dados) throws IOException {
+        DataInputStream dataStream = new DataInputStream(new ByteArrayInputStream(dados));
+
+        String tipo = dataStream.readUTF();      
+        String host = dataStream.readUTF();
+        int porto = dataStream.readInt();
+        int numConexoes = dataStream.readInt();
+
+        return new PedidoAgente(tipo, host, porto, numConexoes);
+    }
+
     public static byte[] serializarString(String string) throws IOException {
         ByteArrayOutputStream buffer = new ByteArrayOutputStream();
         DataOutputStream dataStream = new DataOutputStream(buffer);

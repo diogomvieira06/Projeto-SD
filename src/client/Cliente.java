@@ -141,6 +141,16 @@ public class Cliente {
         return dados;
     }
 
+    public void adicionarAgente(String tipo, String host, int porto, int n) throws IOException, InterruptedException {
+        byte[] dados = Mensagens.serializarPedidoAgente(new Mensagens.PedidoAgente(tipo, host, porto, n));
+
+        Frame resposta = this.enviarPedido(Tipos.ADICIONAR_AGENTE, dados);
+
+        if (resposta.getTipo() == Tipos.ERRO) {
+            throw new IOException(Mensagens.desserializarString(resposta.getDados()));
+        }
+    }
+
     public void close() throws IOException, InterruptedException {
         // fechar a ligação desbloqueia a leitura do dispatcher antes do join
         this.conexao.close(); 
