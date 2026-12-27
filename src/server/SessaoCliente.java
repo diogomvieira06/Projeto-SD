@@ -15,6 +15,7 @@ public class SessaoCliente {
     private final Queue<Frame> fila;
     private final ReentrantLock l;
     private final Condition temMensagens; // Condição para sinalizar a thread escritora quando existem mensagens na fila
+    private static final int CAPACIDADE_FILA = 100;
 
     private Thread escritor;
     private boolean fechada;
@@ -34,7 +35,8 @@ public class SessaoCliente {
         return conexao.receive();
     }
 
-    // Adiciona um frame à fila de respostas e sinalizaa a thread escritora para que o possa enviar.
+    // Adiciona um frame à fila de respostas.
+    // Se a fila estiver cheia, encerra a sessão.
     public void enviar(Frame frame) throws IOException {
         l.lock();
         try {
@@ -42,11 +44,18 @@ public class SessaoCliente {
                 throw new IOException("Sessao fechada");
             }
 
-            fila.add(frame);
-            temMensagens.signal();
+            if (fila.size() < CAPACIDADE_FILA) {
+                fila.add(frame);
+                temMensagens.signal();
+                return;
+            }
         } finally {
             l.unlock();
         }
+
+        // Fecha a sessão fora do lock se a fila estiver cheia.
+        fechar();
+        throw new IOException("Fila de respostas cheia");
     }
 
     // Cria e inicia a thread responsável pelo envio das mensagens.

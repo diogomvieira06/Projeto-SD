@@ -53,7 +53,7 @@ public class GestorAgentes {
             Agente agente = new Agente(tipo, host, porto, n);
             List<Agente> doTipo = agentesPorTipo.computeIfAbsent(tipo, t -> new ArrayList<>());
             for(ConexaoAgente c : conexoes){
-                agente.livres.push(c);
+                agente.livres.addLast(c);
                 donoDaConexao.put(c, agente);
             }
             doTipo.add(agente);
@@ -106,7 +106,7 @@ public class GestorAgentes {
             }
 
             agente.ocupadas++;//nr de conexoes do agente incrementa
-            return agente.livres.pop();
+            return agente.livres.removeFirst();
         } finally {
             l.unlock();
         }
@@ -118,7 +118,7 @@ public class GestorAgentes {
         try{
             Agente agente = donoDaConexao.get(conexao);
             agente.ocupadas--;
-            agente.livres.push(conexao);
+            agente.livres.addLast(conexao);
 
             //libertou se 1 conexao deste tipo, ent acordamos 1 etapa q esta a espera deste tipo
             condicaoDoTipo(agente.tipo).signal();
