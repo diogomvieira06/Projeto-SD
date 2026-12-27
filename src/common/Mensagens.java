@@ -77,4 +77,83 @@ public final class Mensagens {
 
         return string;
     }
+    // Serializa o grafo e a lista de inputs da tarefa.
+    public static byte[] serializarPedidoSubmissao(PedidoSubmissao pedido)
+            throws IOException {
+
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(buffer);
+
+        pedido.grafo().serializar(out);
+
+        out.writeInt(pedido.inputs().size());
+
+        for (String input : pedido.inputs()) {
+            out.writeUTF(input);
+        }
+
+        return buffer.toByteArray();
+    }
+    
+    // Reconstrói o grafo e os inputs recebidos num pedido de submissão.
+    public static PedidoSubmissao desserializarPedidoSubmissao(byte[] dados)
+            throws IOException {
+
+        DataInputStream in = new DataInputStream(
+            new ByteArrayInputStream(dados)
+        );
+
+        Grafo grafo = Grafo.desserializar(in);
+
+        int n = in.readInt();
+
+        if (n < 0) {
+            throw new IOException("Numero de inputs invalido");
+        }
+
+        List<String> inputs = new ArrayList<>();
+
+        for (int i = 0; i < n; i++) {
+            inputs.add(in.readUTF());
+        }
+
+        return new PedidoSubmissao(grafo, inputs);
+    }
+    // Converte o resultado da tarefa num array de bytes.
+    public static byte[] serializarResultado(List<String> resultado)
+            throws IOException {
+
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(buffer);
+
+        out.writeInt(resultado.size());
+
+        for (String s : resultado) {
+            out.writeUTF(s);
+        }
+
+        return buffer.toByteArray();
+    }
+    // Reconstrói a lista de resultados a partir dos bytes recebidos.
+    public static List<String> desserializarResultado(byte[] dados)
+            throws IOException {
+            
+        DataInputStream in = new DataInputStream(
+            new ByteArrayInputStream(dados)
+        );
+    
+        int n = in.readInt();
+    
+        if (n < 0) {
+            throw new IOException("Numero de resultados invalido");
+        }
+    
+        List<String> resultado = new ArrayList<>();
+    
+        for (int i = 0; i < n; i++) {
+            resultado.add(in.readUTF());
+        }
+    
+        return resultado;
+    }
 }

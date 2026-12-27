@@ -12,6 +12,8 @@ import java.util.Queue;
 import java.util.ArrayDeque;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.concurrent.locks.Condition;
+import common.Grafo;
+import java.util.List;
 
 public class Cliente {
 
@@ -229,5 +231,27 @@ public class Cliente {
     public void close() throws IOException, InterruptedException {
         this.conexao.close();
         this.dispatcher.join();
+    }
+    // Submete uma tarefa ao servidor e espera pelo resultado.
+    public List<String> submeter(Grafo grafo, List<String> inputs)
+            throws IOException, InterruptedException {
+            
+        byte[] dados = Mensagens.serializarPedidoSubmissao(
+            new Mensagens.PedidoSubmissao(grafo, inputs)
+        );
+    
+        Frame resposta = this.enviarPedido(Tipos.SUBMETER, dados);
+    
+        if (resposta.getTipo() == Tipos.ERRO) {
+            throw new IOException(
+                Mensagens.desserializarString(resposta.getDados())
+            );
+        }
+    
+        if (resposta.getTipo() != Tipos.RESULTADO) {
+            throw new IOException("Resposta inesperada do servidor");
+        }
+    
+        return Mensagens.desserializarResultado(resposta.getDados());
     }
 }

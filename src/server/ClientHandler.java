@@ -71,7 +71,10 @@ public class ClientHandler implements Runnable {
         switch (tipo) {
             case Tipos.REGISTAR -> tratarRegisto(sessao, id, frame.getDados());
             case Tipos.LOGIN -> tratarLogin(sessao, id, frame.getDados());
-            case Tipos.SUBMETER, Tipos.ESTADO_CLIENTE -> {
+            case Tipos.SUBMETER ->
+                tratarSubmissao(sessao, id, frame.getDados());
+
+            case Tipos.ESTADO_CLIENTE -> {
                 if (estado == EstadoSessao.NAO_AUTENTICADO) {
                     enviarErro(sessao, id, "Nao autenticado");
                 } else if (estado != EstadoSessao.CLIENTE) {
@@ -255,5 +258,46 @@ public class ClientHandler implements Runnable {
 
     private void enviarErro(SessaoCliente sessao, int id, String mensagem) throws IOException {
         sessao.enviar(new Frame(id, Tipos.ERRO, Mensagens.serializarString(mensagem)));
+    }
+    // Recebe e valida uma tarefa submetida pelo cliente.
+    private void tratarSubmissao(SessaoCliente sessao, int id, byte[] dados)
+            throws IOException {
+            
+        if (estado == EstadoSessao.NAO_AUTENTICADO) {
+            enviarErro(sessao, id, "Nao autenticado");
+            return;
+        }
+    
+        if (estado != EstadoSessao.CLIENTE) {
+            enviarErro(sessao, id, "Operacao reservada a clientes");
+            return;
+        }
+    
+        Mensagens.PedidoSubmissao pedido;
+    
+        try {
+            pedido = Mensagens.desserializarPedidoSubmissao(dados);
+        } catch (IOException e) {
+            enviarErro(sessao, id, "Formato de submissao invalido");
+            return;
+        }
+    
+        // Verifica se o grafo é válido.
+        try {
+            pedido.grafo().validar();
+        } catch (IllegalArgumentException e) {
+            enviarErro(sessao, id, e.getMessage());
+            return;
+        }
+    
+        // Verifica se existem agentes para todos os tipos de etapas.
+        for (String tipo : pedido.grafo().getTipos()) {
+            if (!gestorAgentes.temAgentes(tipo)) {
+                enviarErro(sessao, id, "Nao existem agentes do tipo " + tipo);
+                return;
+            }
+        }
+    
+        enviarErro(sessao, id, "Execucao de tarefas ainda nao implementada");
     }
 }
