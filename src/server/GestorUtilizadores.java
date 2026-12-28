@@ -41,4 +41,13 @@ public class GestorUtilizadores {
             l.unlock();
         }
     }
+
+    public boolean existe(String nome) {
+        l.lock();
+        try {
+            return utilizadores.containsKey(nome);
+        } finally {
+            l.unlock();
+        }
+    }
 }

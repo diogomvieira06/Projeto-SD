@@ -40,17 +40,13 @@ public class GestorAgentes {
         //juntar ao estado partilhado
         l.lock();
         try{
-            for(List<Agente> lista: agentesPorTipo.values()){
-                for(Agente a : lista){
-                    if(a.host.equals(host) && a.porto == porto){//verifica se ja existe um agente com o mesmo host e porto
-                        fecharTodas(conexoes);
-                        throw new IOException("Agente " + host + ":" + porto + "ja registado");
-                    }
-                }
+            if(procurarAgente(host, porto) != null){//verifica se ja existe um agente com o mesmo host e porto
+                fecharTodas(conexoes);
+                throw new IOException("Agente " + host + ":" + porto + " ja registado");
             }
             //cria o agente e associa as conexoes
             //o dono da conexao e o proprio agente, para quando a etapa devolver a conexao, sabermos a quem pertence
-            Agente agente = new Agente(tipo, host, porto, n);
+            Agente agente = new Agente(tipo, host, porto, n, l.newCondition());
             List<Agente> doTipo = agentesPorTipo.computeIfAbsent(tipo, t -> new ArrayList<>());
             for(ConexaoAgente c : conexoes){
                 agente.livres.addLast(c);
@@ -69,12 +65,17 @@ public class GestorAgentes {
         }
     }
 
+    //chamado com o lock adquirido
+    private boolean temAgentesInterno(String tipo){
+        List<Agente> doTipo = agentesPorTipo.get(tipo);
+        return doTipo != null && !doTipo.isEmpty();
+    }
+
     //usado ao validar um SUBMETER
     public boolean temAgentes(String tipo){
         l.lock();
         try{
-            List<Agente> doTipo = agentesPorTipo.get(tipo);
-            return doTipo != null && !doTipo.isEmpty();
+            return temAgentesInterno(tipo);
         } finally{
             l.unlock();
         }
@@ -87,7 +88,7 @@ public class GestorAgentes {
 
         Agente melhor = null;
         for(Agente a : doTipo){
-            if(!a.livres.isEmpty() && (melhor == null || a.livres.size() > melhor.livres.size())){
+            if(!a.removendo && !a.livres.isEmpty() && (melhor == null || a.livres.size() > melhor.livres.size())){
                 melhor = a;
             }
         }
@@ -96,12 +97,16 @@ public class GestorAgentes {
 
     //da uma conexao livre de um agente deste tipo
     //bloqueia enquanto todas as conexoes deste tipo tiverem ocupadas
-    public ConexaoAgente obterConexao(String tipo) throws InterruptedException{
+    //lanca IOException se nao existirem agentes disponiveis deste tipo
+    public ConexaoAgente obterConexao(String tipo) throws IOException, InterruptedException{
         l.lock();
         try{
             Condition cond = condicaoDoTipo(tipo);
             Agente agente;
             while((agente = escolherAgente(tipo)) == null){
+                if(!temAgentesInterno(tipo)){
+                    throw new IOException("Nao existem agentes disponiveis do tipo " + tipo);
+                }
                 cond.await();
             }
 
@@ -112,24 +117,157 @@ public class GestorAgentes {
         }
     }
 
-    //a etapa devolve a conexao quando termina o RPC
+    //a etapa devolve a conexao quando termina o RPC com sucesso
     public void devolverConexao(ConexaoAgente conexao){
+        ConexaoAgente paraFecharForaLock = null;
         l.lock();
         try{
             Agente agente = donoDaConexao.get(conexao);
-            agente.ocupadas--;
-            agente.livres.addLast(conexao);
+            if(agente == null) return;
 
-            //libertou se 1 conexao deste tipo, ent acordamos 1 etapa q esta a espera deste tipo
-            condicaoDoTipo(agente.tipo).signal();
+            agente.ocupadas--;
+            if(agente.removendo){
+                donoDaConexao.remove(conexao);
+                if(agente.fecharAoDevolver){
+                    paraFecharForaLock = conexao;
+                } else {
+                    agente.paraFechar.add(conexao);
+                }
+                if(agente.ocupadas == 0){
+                    agente.semOcupadas.signalAll();
+                }
+            } else {
+                agente.livres.addLast(conexao);
+                //libertou se 1 conexao deste tipo, ent acordamos 1 etapa q esta a espera deste tipo
+                condicaoDoTipo(agente.tipo).signal();
+            }
         } finally{
             l.unlock();
+        }
+
+        if(paraFecharForaLock != null){
+            fecharSilenciosamente(paraFecharForaLock);
+        }
+    }
+
+    //chamado quando um RPC falha com IOException:
+    //remove o agente se ainda estiver ativo, fecha as conexoes livres fora do lock e evita reutilizar o socket partido
+    public void reportarFalha(ConexaoAgente conexao){
+        List<ConexaoAgente> aFechar = new ArrayList<>();
+        l.lock();
+        try{
+            Agente agente = donoDaConexao.remove(conexao);
+            if(agente == null) return;
+
+            agente.ocupadas--;
+            if(!agente.removendo){
+                agente.removendo = true;
+                agente.falhou = true;
+                agente.fecharAoDevolver = true;
+                removerDaListaDoTipo(agente);
+                drenarLivres(agente, aFechar);
+                aFechar.add(conexao);
+            } else {
+                if(agente.fecharAoDevolver){
+                    aFechar.add(conexao);
+                } else {
+                    agente.paraFechar.add(conexao);
+                }
+                if(agente.ocupadas == 0){
+                    agente.semOcupadas.signalAll();
+                }
+            }
+        } finally{
+            l.unlock();
+        }
+
+        fecharTodas(aFechar);
+    }
+
+    //admin remove um agente: impede novas etapas, espera pelos RPCs em curso, fecha todas as conexoes fora do lock e so depois retorna
+    public int remover(String host, int porto) throws IOException, InterruptedException{
+        List<ConexaoAgente> aFechar = new ArrayList<>();
+        boolean interrompido = false;
+        Agente alvo;
+
+        l.lock();
+        try{
+            alvo = procurarAgente(host, porto);
+            if(alvo == null){
+                throw new IOException("Agente " + host + ":" + porto + " nao encontrado");
+            }
+
+            alvo.removendo = true;
+            removerDaListaDoTipo(alvo);
+            while(!alvo.livres.isEmpty()){
+                ConexaoAgente c = alvo.livres.removeFirst();
+                donoDaConexao.remove(c);
+                alvo.paraFechar.add(c);
+            }
+
+            try{
+                while(alvo.ocupadas > 0){
+                    alvo.semOcupadas.await();
+                }
+            } catch(InterruptedException e){
+                alvo.fecharAoDevolver = true;
+                interrompido = true;
+            }
+
+            aFechar.addAll(alvo.paraFechar);
+            alvo.paraFechar.clear();
+        } finally{
+            l.unlock();
+        }
+
+        //so fecha os sockets fora do lock e confirma depois de fechar todos
+        fecharTodas(aFechar);
+        if(interrompido){
+            throw new InterruptedException("Espera pela remocao do agente interrompida");
+        }
+        return aFechar.size();
+    }
+
+    //chamado com o lock adquirido
+    private Agente procurarAgente(String host, int porto){
+        for(List<Agente> lista : agentesPorTipo.values()){
+            for(Agente a : lista){
+                if(a.host.equals(host) && a.porto == porto){
+                    return a;
+                }
+            }
+        }
+        return null;
+    }
+
+    //chamado com o lock adquirido
+    private void removerDaListaDoTipo(Agente agente){
+        List<Agente> doTipo = agentesPorTipo.get(agente.tipo);
+        if(doTipo != null){
+            doTipo.remove(agente);
+            if(doTipo.isEmpty()){
+                //sem agentes deste tipo: acorda etapas bloqueadas para falharem em vez de ficarem presas
+                condicaoDoTipo(agente.tipo).signalAll();
+            }
+        }
+    }
+
+    //chamado com o lock adquirido
+    private void drenarLivres(Agente agente, List<ConexaoAgente> destino){
+        while(!agente.livres.isEmpty()){
+            ConexaoAgente c = agente.livres.removeFirst();
+            donoDaConexao.remove(c);
+            destino.add(c);
         }
     }
 
     private static void fecharTodas(List<ConexaoAgente> conexoes) {
         for (ConexaoAgente c : conexoes) {
-            try { c.close(); } catch (IOException ignored) {}
+            fecharSilenciosamente(c);
         }
+    }
+
+    private static void fecharSilenciosamente(ConexaoAgente c) {
+        try { c.close(); } catch (IOException ignored) {}
     }
 }

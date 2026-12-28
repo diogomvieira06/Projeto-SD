@@ -1,7 +1,10 @@
 package ui;
 
 import client.Cliente;
+import common.Frame;
 import common.Grafo;
+import common.Mensagens;
+import common.Tipos;
 import java.io.IOException;
 import java.net.Socket;
 import java.util.ArrayList;
@@ -91,6 +94,23 @@ public class UI {
     }
 
     private static void menuCliente(Cliente cliente, Scanner scanner) {
+        Thread leitorNotificacoes = new Thread(() -> {
+            try {
+                while (true) {
+                    Frame n = cliente.receberNotificacao();
+                    String mensagem = Mensagens.desserializarString(n.getDados());
+                    String estado = Tipos.nome(n.getTipo());
+                    System.out.println("\n[Notificacao pedido #" + n.getId() + "] " + estado + ": " + mensagem);
+                }
+            } catch (IOException e) {
+                // ligação fechada ao terminar sessão
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }, "ui-notificacoes");
+        leitorNotificacoes.setDaemon(true);
+        leitorNotificacoes.start();
+
         while(true) {
             System.out.println("==========================\n" +
                     "       MENU CLIENTE\n" +
@@ -169,15 +189,51 @@ public class UI {
                     }
                 }
                 case "2" -> {
-                    System.out.println("Escolheu Remover Agente");
+                    System.out.println("Remover Agente:");
+                    System.out.print("Host [localhost]: ");
+                    String host = scanner.nextLine().trim();
+                    if (host.isEmpty()) host = "localhost";
+                    try {
+                        System.out.print("Porto: ");
+                        int porto = Integer.parseInt(scanner.nextLine().trim());
+                        String resposta = cliente.removerAgente(host, porto);
+                        System.out.println(resposta);
+                    } catch (NumberFormatException e) {
+                        System.out.println("O porto tem de ser um numero inteiro");
+                    } catch (IOException e) {
+                        System.out.println("Erro: " + e.getMessage());
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        return;
+                    }
                 }
 
                 case "3" -> {
-                    System.out.println("Escolheu Nova janela de cliente");
+                    System.out.print("Nome do cliente: ");
+                    String alvo = scanner.nextLine().trim();
+                    try {
+                        String resposta = cliente.novaJanelaCliente(alvo);
+                        System.out.println(resposta);
+                    } catch (IOException e) {
+                        System.out.println("Erro: " + e.getMessage());
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        return;
+                    }
                 }
 
                 case "4" -> {
-                    System.out.println("Escolheu Nova janela de instituicao");
+                    System.out.print("Nome da instituicao: ");
+                    String alvo = scanner.nextLine().trim();
+                    try {
+                        String resposta = cliente.novaJanelaInstituicao(alvo);
+                        System.out.println(resposta);
+                    } catch (IOException e) {
+                        System.out.println("Erro: " + e.getMessage());
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        return;
+                    }
                 }
 
                 case "5" -> {

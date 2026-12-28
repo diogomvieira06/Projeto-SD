@@ -17,18 +17,22 @@ public class ClientHandler implements Runnable {
 
     private final Socket cliente;
     private final GestorUtilizadores gestor;
+    private final GestorInstituicoes gestorInstituicoes;
     private final GestorAgentes gestorAgentes;
+    private final GestorTokens gestorTokens;
     private final String adminUser;
     private final String adminPassword;
-
+  
     private EstadoSessao estado = EstadoSessao.NAO_AUTENTICADO;
     private String nomeUtilizador;
     private String instituicaoUtilizador;
 
-    public ClientHandler(Socket cliente, GestorUtilizadores gestor, GestorAgentes gestorAgentes, String adminUser, String adminPassword) {
+    public ClientHandler(Socket cliente, GestorUtilizadores gestor, GestorInstituicoes gestorInstituicoes, GestorAgentes gestorAgentes, GestorTokens gestorTokens,String adminUser, String adminPassword ) {
         this.cliente = cliente;
         this.gestor = gestor;
+        this.gestorInstituicoes = gestorInstituicoes;
         this.gestorAgentes = gestorAgentes;
+        this.gestorTokens = gestorTokens;
         this.adminUser = adminUser;
         this.adminPassword = adminPassword;
     }
@@ -84,10 +88,10 @@ public class ClientHandler implements Runnable {
                 }
             }
             case Tipos.ADICIONAR_AGENTE -> tratarAdicionarAgente(sessao, id, frame.getDados());
-            case Tipos.REMOVER_AGENTE,
-                 Tipos.NOVA_JANELA_CLIENTE,
-                 Tipos.NOVA_JANELA_INSTITUICAO,
-                 Tipos.ESTADO_SISTEMA -> {
+            case Tipos.REMOVER_AGENTE -> tratarRemoverAgente(sessao, id, frame.getDados());
+            case Tipos.NOVA_JANELA_CLIENTE -> tratarNovaJanela(sessao, id, frame.getDados(), true);
+            case Tipos.NOVA_JANELA_INSTITUICAO -> tratarNovaJanela(sessao, id, frame.getDados(), false);
+            case Tipos.ESTADO_SISTEMA -> {
                 if (estado == EstadoSessao.NAO_AUTENTICADO) {
                     enviarErro(sessao, id, "Nao autenticado");
                 } else if (estado != EstadoSessao.ADMIN) {
@@ -243,6 +247,91 @@ public class ClientHandler implements Runnable {
         }
     }
 
+    private void tratarRemoverAgente(SessaoCliente sessao, int id, byte[] dados) throws IOException {
+        if (estado == EstadoSessao.NAO_AUTENTICADO) {
+            enviarErro(sessao, id, "Nao autenticado");
+            return;
+        }
+        if (estado != EstadoSessao.ADMIN) {
+            enviarErro(sessao, id, "Acesso reservado ao administrador");
+            return;
+        }
+
+        Mensagens.IdAgente idAgente;
+        try {
+            idAgente = Mensagens.desserializarIdAgente(dados);
+        } catch (EOFException | UTFDataFormatException e) {
+            enviarErro(sessao, id, "Formato de identificacao do agente invalido");
+            return;
+        }
+
+        String host = idAgente.host().trim();
+        int porto = idAgente.porto();
+
+        if (host.isEmpty()) {
+            enviarErro(sessao, id, "Host e obrigatorio");
+            return;
+        }
+        if (porto < 1 || porto > 65535) {
+            enviarErro(sessao, id, "Porto invalido: " + porto);
+            return;
+        }
+
+        try {
+            int fechadas = gestorAgentes.remover(host, porto);
+            System.out.println("Agente removido: " + host + ":" + porto + " (" + fechadas + " conexoes fechadas)");
+            enviarOk(sessao, id, "Agente removido (" + fechadas + " conexoes fechadas)");
+        } catch (IOException e) {
+            enviarErro(sessao, id, e.getMessage());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            enviarErro(sessao, id, "Remocao do agente interrompida");
+        }
+    }
+
+    private void tratarNovaJanela(SessaoCliente sessao, int id, byte[] dados, boolean isCliente) throws IOException {
+        if (estado == EstadoSessao.NAO_AUTENTICADO) {
+            enviarErro(sessao, id, "Nao autenticado");
+            return;
+        }
+        if (estado != EstadoSessao.ADMIN) {
+            enviarErro(sessao, id, "Acesso reservado ao administrador");
+            return;
+        }
+
+        String alvo;
+        try {
+            alvo = Mensagens.desserializarString(dados).trim();
+        } catch (EOFException | UTFDataFormatException e) {
+            enviarErro(sessao, id, "Formato de pedido de nova janela invalido");
+            return;
+        }
+
+        if (alvo.isEmpty()) {
+            enviarErro(sessao, id, (isCliente ? "Cliente" : "Instituicao") + " e obrigatorio");
+            return;
+        }
+
+        int acordados;
+        if (isCliente) {
+            if (!gestor.existe(alvo)) {
+                enviarErro(sessao, id, "Cliente nao existe: " + alvo);
+                return;
+            }
+            acordados = gestorTokens.novaJanelaCliente(alvo);
+            System.out.println("Nova janela iniciada para cliente " + alvo + " (etapas retomadas: " + acordados + ")");
+            enviarOk(sessao, id, "Nova janela iniciada para cliente " + alvo + " (" + acordados + " etapas retomadas)");
+        } else {
+            if (!gestorInstituicoes.existe(alvo)) {
+                enviarErro(sessao, id, "Instituicao nao existe: " + alvo);
+                return;
+            }
+            acordados = gestorTokens.novaJanelaInstituicao(alvo);
+            System.out.println("Nova janela iniciada para instituicao " + alvo + " (etapas retomadas: " + acordados + ")");
+            enviarOk(sessao, id, "Nova janela iniciada para instituicao " + alvo + " (" + acordados + " etapas retomadas)");
+        }
+    }
+
     private String[] lerCredenciais(SessaoCliente sessao, int id, byte[] dados) throws IOException {
         try {
             return Mensagens.desserializarCredenciais(dados);
@@ -298,7 +387,7 @@ public class ClientHandler implements Runnable {
             }
         }
     
-        ExecucaoTarefa execucao = new ExecucaoTarefa(pedido.grafo(), pedido.inputs(), sessao, id, gestorAgentes);
+        ExecucaoTarefa execucao = new ExecucaoTarefa(pedido.grafo(), pedido.inputs(), sessao, id, gestorAgentes, gestorTokens, nomeUtilizador, instituicaoUtilizador);
         execucao.iniciar();
     }
 }

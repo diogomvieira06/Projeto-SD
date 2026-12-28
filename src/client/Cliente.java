@@ -227,6 +227,54 @@ public class Cliente {
         }
     }
 
+    // Solicita ao servidor a remoção de um agente, esperando pelos RPCs em curso.
+    public String removerAgente(String host, int porto)
+            throws IOException, InterruptedException {
+
+        byte[] dados = Mensagens.serializarIdAgente(
+            new Mensagens.IdAgente(host, porto)
+        );
+
+        Frame resposta = this.enviarPedido(Tipos.REMOVER_AGENTE, dados);
+        String mensagem = Mensagens.desserializarString(resposta.getDados());
+
+        if (resposta.getTipo() == Tipos.ERRO) {
+            throw new IOException(mensagem);
+        }
+
+        return mensagem;
+    }
+
+    // Solicita ao servidor o início de uma nova janela para um cliente.
+    public String novaJanelaCliente(String cliente)
+            throws IOException, InterruptedException {
+
+        byte[] dados = Mensagens.serializarString(cliente);
+        Frame resposta = this.enviarPedido(Tipos.NOVA_JANELA_CLIENTE, dados);
+        String mensagem = Mensagens.desserializarString(resposta.getDados());
+
+        if (resposta.getTipo() == Tipos.ERRO) {
+            throw new IOException(mensagem);
+        }
+
+        return mensagem;
+    }
+
+    // Solicita ao servidor o início de uma nova janela para uma instituição.
+    public String novaJanelaInstituicao(String instituicao)
+            throws IOException, InterruptedException {
+
+        byte[] dados = Mensagens.serializarString(instituicao);
+        Frame resposta = this.enviarPedido(Tipos.NOVA_JANELA_INSTITUICAO, dados);
+        String mensagem = Mensagens.desserializarString(resposta.getDados());
+
+        if (resposta.getTipo() == Tipos.ERRO) {
+            throw new IOException(mensagem);
+        }
+
+        return mensagem;
+    }
+
     // Fecha a ligação e espera que o dispatcher termine.
     public void close() throws IOException, InterruptedException {
         this.conexao.close();

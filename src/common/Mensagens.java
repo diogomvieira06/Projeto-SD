@@ -7,6 +7,7 @@ import java.util.List;
 public final class Mensagens {
 
     public record PedidoAgente(String tipo, String host, int porto, int numConexoes) {}
+    public record IdAgente(String host, int porto) {}
     public record PedidoSubmissao(Grafo grafo, List<String> inputs) {}
     
     private Mensagens() {
@@ -58,6 +59,25 @@ public final class Mensagens {
         int numConexoes = dataStream.readInt();
 
         return new PedidoAgente(tipo, host, porto, numConexoes);
+    }
+
+    public static byte[] serializarIdAgente(IdAgente idAgente) throws IOException {
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        DataOutputStream dataStream = new DataOutputStream(buffer);
+
+        dataStream.writeUTF(idAgente.host());
+        dataStream.writeInt(idAgente.porto());
+
+        return buffer.toByteArray();
+    }
+
+    public static IdAgente desserializarIdAgente(byte[] dados) throws IOException {
+        DataInputStream dataStream = new DataInputStream(new ByteArrayInputStream(dados));
+
+        String host = dataStream.readUTF();
+        int porto = dataStream.readInt();
+
+        return new IdAgente(host, porto);
     }
 
     public static byte[] serializarString(String string) throws IOException {

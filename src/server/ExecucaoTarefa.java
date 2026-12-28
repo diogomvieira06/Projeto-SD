@@ -32,6 +32,9 @@ public class ExecucaoTarefa {
     private final SessaoCliente sessao;
     private final int idPedido;//temos de levar o meso idPedido para o despacher do cliente e entregar a thread que chamou submeter
     private final GestorAgentes gestorAgentes;//para obter e devolver conexoes
+    private final GestorTokens gestorTokens;
+    private final String cliente;
+    private final String instituicao;
 
 
     //estrutura do grafo, calculada no inicio e dps nunca mais é alterada
@@ -45,13 +48,19 @@ public class ExecucaoTarefa {
     private final Map<Integer, Integer> pendentes = new HashMap<>();   // deps por acabar
     private final Map<Integer, List<String>> outputs = new HashMap<>();
     private boolean terminada = false;   // garante uma só resposta ao cliente
+    private int etapasBloqueadas = 0;
 
 
-    public ExecucaoTarefa(Grafo grafo, List<String> inputCliente, SessaoCliente sessao, int idPedido, GestorAgentes gestorAgentes){
+    public ExecucaoTarefa(Grafo grafo, List<String> inputCliente, SessaoCliente sessao,
+                          int idPedido, GestorAgentes gestorAgentes, GestorTokens gestorTokens,
+                          String cliente, String instituicao){
         this.inputCliente = List.copyOf(inputCliente);
         this.sessao = sessao;
         this.idPedido = idPedido;
         this.gestorAgentes = gestorAgentes;
+        this.gestorTokens = gestorTokens;
+        this.cliente = cliente;
+        this.instituicao = instituicao;
         
         /*
         1º passagem preenche o porId, cria uma lista vazia em dependentes para cada etapa e poe em pendentes o nr de dependencias de cada uma
@@ -100,23 +109,60 @@ public class ExecucaoTarefa {
 
 
     /*
-    pede conexao ao gestor de agentes
-    faz o RPC -> envia input e recebe output
-    devolve a conexao ao gestor
-    se falhar, envia mensagem de erro ao cliente e termina a execucao da tarefa
-    se correr bem, chama concluirEtapa
+    1. adquire T tokens do cliente e da instituicao (bloqueia e notifica se exceder um limite)
+    2. pede conexao ao gestor de agentes (tokens primeiro, conexao depois)
+    3. faz o RPC -> envia input e recebe output
+    4. se o agente falhar a meio do RPC, reporta a falha e tenta outro agente do mesmo tipo
+    5. devolve a conexao ao gestor quando o RPC termina com sucesso
+    6. se nao houver agentes ou houver interrupcao, envia erro ao cliente e termina a tarefa
     */
     private void executarEtapa(Etapa etapa, List<String> input) {
         List<String> output;
+        String ultimaCausaRpc = null;
         try {
-            ConexaoAgente conexao = gestorAgentes.obterConexao(etapa.getTipo()); // pode esperar
-            try {
-                output = conexao.executar(input); // RPC, SEM o lock da tarefa
-            } finally {
-                gestorAgentes.devolverConexao(conexao); // devolver SEMPRE
+            if (estaTerminada()) return;
+
+            if (!gestorTokens.tentarAdquirir(cliente, instituicao)) {
+                if (!marcarBloqueada()) return; // tarefa ja terminou entretanto
+                boolean adquiriu = false;
+                try {
+                    gestorTokens.adquirir(cliente, instituicao);
+                    adquiriu = true;
+                } finally {
+                    if (adquiriu) {
+                        marcarRetomada();
+                    } else {
+                        decrementarBloqueadaSemNotificar();
+                    }
+                }
+                if (estaTerminada()) return;
+            }
+
+            while (true) {
+                if (estaTerminada()) return;
+                ConexaoAgente conexao = gestorAgentes.obterConexao(etapa.getTipo()); // pode esperar
+                boolean falhouRpc = false;
+                try {
+                    output = conexao.executar(input); // RPC, SEM locks
+                    break;
+                } catch (IOException e) {
+                    falhouRpc = true;
+                    ultimaCausaRpc = (e.getMessage() != null) ? e.getMessage() : "ligacao ao agente perdida";
+                    gestorAgentes.reportarFalha(conexao);
+                    System.err.println("Agente falhou na etapa " + etapa.getId()
+                            + " (" + etapa.getTipo() + "): " + ultimaCausaRpc
+                            + ". A tentar outro agente...");
+                } finally {
+                    if (!falhouRpc) {
+                        gestorAgentes.devolverConexao(conexao);
+                    }
+                }
             }
         } catch (IOException e) {
             String causa = (e.getMessage() != null) ? e.getMessage() : "ligacao ao agente perdida";
+            if (ultimaCausaRpc != null) {
+                causa = "agente falhou (" + ultimaCausaRpc + ") e " + causa;
+            }
             falhar("Falha na etapa " + etapa.getId() + " (" + etapa.getTipo() + "): " + causa);
             return;
         } catch (InterruptedException e) {
@@ -125,6 +171,70 @@ public class ExecucaoTarefa {
             return;
         }
         concluirEtapa(etapa, output);
+    }
+
+    private boolean estaTerminada() {
+        l.lock();
+        try {
+            return terminada;
+        } finally {
+            l.unlock();
+        }
+    }
+
+    private boolean marcarBloqueada() {
+        boolean notificar = false;
+        l.lock();
+        try {
+            if (terminada) return false;
+            etapasBloqueadas++;
+            notificar = (etapasBloqueadas == 1);
+        } finally {
+            l.unlock();
+        }
+
+        if (notificar) {
+            notificar(Tipos.BLOQUEADA, "Tarefa bloqueada por limite de tokens");
+        }
+        return true;
+    }
+
+    private void marcarRetomada() {
+        boolean notificar = false;
+        l.lock();
+        try {
+            if (etapasBloqueadas > 0) {
+                etapasBloqueadas--;
+            }
+            if (!terminada && etapasBloqueadas == 0) {
+                notificar = true;
+            }
+        } finally {
+            l.unlock();
+        }
+
+        if (notificar) {
+            notificar(Tipos.RETOMADA, "Tarefa retomada");
+        }
+    }
+
+    private void decrementarBloqueadaSemNotificar() {
+        l.lock();
+        try {
+            if (etapasBloqueadas > 0) {
+                etapasBloqueadas--;
+            }
+        } finally {
+            l.unlock();
+        }
+    }
+
+    private void notificar(int tipo, String mensagem) {
+        try {
+            enviar(new Frame(idPedido, tipo, Mensagens.serializarString(mensagem)));
+        } catch (IOException e) {
+            // serialização em memória: não acontece na prática
+        }
     }
 
 

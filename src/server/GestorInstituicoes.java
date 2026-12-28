@@ -26,4 +26,13 @@ public class GestorInstituicoes {
             l.unlock();
         }
     }
+
+    public boolean existe(String nome) {
+        l.lock();
+        try {
+            return instituicoes.containsKey(nome);
+        } finally {
+            l.unlock();
+        }
+    }
 }
