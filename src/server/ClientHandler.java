@@ -236,7 +236,7 @@ public class ClientHandler implements Runnable {
         }
 
         if(erro == null){
-            System.out.println("Agente registado: " + tipo + " em" + host + ":" + porto + "N=" + n + ")");
+            System.out.println("Agente registado: " + tipo + " em " + host + ": " + porto + "( N= " + n + ")");
             enviarOk(sessao, id, "Agente registado");
         } else {
             enviarErro(sessao, id, erro);
@@ -298,6 +298,7 @@ public class ClientHandler implements Runnable {
             }
         }
     
-        enviarErro(sessao, id, "Execucao de tarefas ainda nao implementada");
+        ExecucaoTarefa execucao = new ExecucaoTarefa(pedido.grafo(), pedido.inputs(), sessao, id, gestorAgentes);
+        execucao.iniciar();
     }
 }

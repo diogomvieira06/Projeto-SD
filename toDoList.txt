@@ -96,21 +96,21 @@ FASE 3 - AGENTES E EXECUÇÃO DE GRAFOS            (11 dez -> 17 dez)
 Objetivo: um cliente submete uma tarefa e recebe o resultado certo.
 É a fase mais importante do projeto.
 
-[A MEIO] Admin regista um agente (tipo, host, porto, N): o servidor abre N conexões
+[X] Admin regista um agente (tipo, host, porto, N): o servidor abre N conexões
 [X] Conjunto de conexões livres por tipo; esperar quando não há nenhuma livre
 [X] Escolher entre vários agentes do mesmo tipo
 [X] RPC ao agente (int + strings, em ambos os sentidos)
-[A MEIO] Serialização do grafo + mensagem de submissão de tarefa
-[] Validar o grafo: acíclico, uma entrada, uma saída, ids únicos
-[A MEIO] Erro se algum tipo de etapa não tiver agentes registados
-[ ] Lançar cada etapa quando as dependências terminam
+[X] Serialização do grafo + mensagem de submissão de tarefa
+[X] Validar o grafo: acíclico, uma entrada, uma saída, ids únicos
+[X] Erro se algum tipo de etapa não tiver agentes registados
+[X] Lançar cada etapa quando as dependências terminam
     (etapas independentes correm em paralelo)
-[ ] Concatenar os outputs das dependências como input da etapa seguinte
-[ ] Devolver o output final (ou o erro) ao cliente
-[ ] Biblioteca cliente: submeter tarefa (várias threads em simultâneo)
-[ ] UI: submeter tarefa (grafo + input), em background; menu de admin
+[X] Concatenar os outputs das dependências como input da etapa seguinte
+[A MEIO] Devolver o output final (ou o erro) ao cliente
+[X] Biblioteca cliente: submeter tarefa (várias threads em simultâneo)
+[X] UI: submeter tarefa (grafo + input), em background; menu de admin
     para adicionar agentes
-[ ] Teste: o grafo do enunciado com input ["x"] deve dar
+[X] Teste: o grafo do enunciado com input ["x"] deve dar
     ["x->A->B->A", "x->A->C->A"] (por qualquer ordem)
 [ ] Teste: uma tarefa lenta (agente com -i) não bloqueia as outras
 

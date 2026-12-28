@@ -1,14 +1,20 @@
 package ui;
 
 import client.Cliente;
-import java.net.Socket;
+import common.Grafo;
 import java.io.IOException;
+import java.net.Socket;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Scanner;
 
 
 
 
 public class UI {
+
+    //numera as submissoes desta UI, para indentificar os resultados qnd ha varias tarefas a correr ao mesmo tempo
+    private static int contadorTarefas = 0;
     public static void main(String[] args) throws IOException, InterruptedException {
         Scanner scanner = new Scanner(System.in);
         Socket socket = new Socket("localhost", 9000);
@@ -98,7 +104,7 @@ public class UI {
             String opcoes = scanner.nextLine();
             switch (opcoes) {
                 case "1" -> {
-                    System.out.println("Escolheu Submeter Tarefa");
+                    submeterTarefa(cliente, scanner);
                 }
                 case "2" -> {
                     System.out.println("Escolheu Consultar Tarefas");
@@ -191,6 +197,50 @@ public class UI {
             }
         }
 
+    }
+
+    private static void submeterTarefa(Cliente cliente, Scanner scanner) {
+        System.out.print("Ficheiro do grafo (ex: grafos/enunciado.txt): ");
+        String caminho = scanner.nextLine().trim();
+
+        Grafo grafo;
+        try {
+            grafo = LeitorGrafo.ler(caminho);
+        } catch (IOException e) {
+            System.out.println("Erro ao ler o grafo: " + e.getMessage());
+            return;
+        }
+
+        System.out.print("Input (strings separadas por virgulas, ex: x ou ola,mundo): ");
+        String linha = scanner.nextLine();
+        List<String> input = new ArrayList<>();
+        for (String s : linha.split(",")) {
+            if (!s.trim().isEmpty()) {
+                input.add(s.trim());
+            }
+        }
+        if (input.isEmpty()) {
+            System.out.println("O input nao pode ser vazio");
+            return;
+        }
+
+        int numero = ++contadorTarefas;   // só a thread do menu mexe no contador
+
+        // submeter() bloqueia até a tarefa acabar: corre numa thread à parte
+        // para o menu continuar a responder e poder haver várias tarefas em simultâneo.
+        Thread t = new Thread(() -> {
+            try {
+                List<String> resultado = cliente.submeter(grafo, input);
+                System.out.println("\n[Tarefa #" + numero + "] concluida: " + resultado);
+            } catch (IOException e) {
+                System.out.println("\n[Tarefa #" + numero + "] erro: " + e.getMessage());
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }, "ui-tarefa-" + numero);
+        t.start();
+
+        System.out.println("Tarefa #" + numero + " submetida. O resultado aparece quando estiver pronto.");
     }
 
 }

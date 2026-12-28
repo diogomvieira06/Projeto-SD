@@ -1,0 +1,124 @@
+=====================================================================
+ COMO EXECUTAR O PROGRAMA COM O GRAFO DO ENUNCIADO
+=====================================================================
+
+Grafo do enunciado (ficheiro grafos/enunciado.txt):
+
+    # grafo do enunciado
+    1 A
+    2 B 1
+    3 C 1
+    4 A 2 3
+
+                  +--> 2 (B) --+
+    input --> 1 (A)            +--> 4 (A) --> output
+                  +--> 3 (C) --+
+
+Formato do ficheiro: uma linha por etapa -> id tipo [dependencias...]
+Linhas vazias e linhas começadas por '#' são ignoradas.
+
+Requisitos:
+  - Correr TODOS os comandos dentro da pasta Projeto-SD (cd Projeto-SD)
+  - São precisos 5 terminais: 3 agentes, servidor e UI
+
+
+---------------------------------------------------------------------
+PASSO 0 - Compilar
+---------------------------------------------------------------------
+Windows (PowerShell):
+    javac -d out (Get-ChildItem -Recurse src -Filter *.java).FullName
+
+Linux/Mac:
+    javac -d out $(find src -name "*.java")
+
+Se não aparecer nada, compilou bem.
+
+
+---------------------------------------------------------------------
+PASSO 1 - Lançar os agentes (um terminal para cada)
+---------------------------------------------------------------------
+    java -jar agent.jar A 9001 2    |  
+    java -jar agent.jar B 9002 1    |-> cada um num terminal diferente
+    java -jar agent.jar C 9003 1    |
+
+Argumentos: <tipo de etapa> <porto> <N = máximo de etapas concorrentes>
+Os agentes não mostram nada até alguém se ligar. É normal.
+
+
+---------------------------------------------------------------------
+PASSO 2 - Lançar o servidor (4.º terminal)
+---------------------------------------------------------------------
+    java -cp out server.Servidor
+
+Esperado:
+    Servidor iniciado na porta 9000 (LI=100, admin=admin)
+
+
+---------------------------------------------------------------------
+PASSO 3 - Registar os agentes como admin (5.º terminal)
+---------------------------------------------------------------------
+    java -cp out ui.UI
+
+  1. Opção 2 (Login): nome admin, password admin, instituição: só Enter
+  2. Opção 1 (Adicionar Agente), três vezes:
+       A , Enter (localhost) , 9001 , 2
+       B , Enter (localhost) , 9002 , 1
+       C , Enter (localhost) , 9003 , 1
+  3. Opção 0 (Terminar Sessão): volta ao menu inicial
+
+Esperado:
+  - UI: "Agente registado!" três vezes
+  - Agente A: 2 linhas "socket aberto" (N=2)
+  - Agentes B e C: 1 linha "socket aberto" cada
+
+
+---------------------------------------------------------------------
+PASSO 4 - Registar um cliente e submeter a tarefa (mesma UI)
+---------------------------------------------------------------------
+  1. Opção 1 (Registar): ana , 1 , UMinho
+  2. Opção 2 (Login):    ana , 1 , UMinho
+  3. Opção 1 (Submeter Tarefa):
+       Ficheiro do grafo: grafos/enunciado.txt
+       Input: x
+
+Esperado na UI:
+    Tarefa #1 submetida. O resultado aparece quando estiver pronto.
+    [Tarefa #1] concluida: [x->A->B->A, x->A->C->A]
+
+Esperado nos agentes:
+  - A: um pedido com 1 string  (etapa 1, input ["x"])
+       e depois um pedido com 2 strings (etapa 4, input ["x->A->B", "x->A->C"])
+  - B: um pedido com 1 string  (etapa 2, input ["x->A"])
+  - C: um pedido com 1 string  (etapa 3, input ["x->A"])
+  As etapas 2 e 3 correm em paralelo, cada uma no seu agente.
+
+
+---------------------------------------------------------------------
+PASSO 5 (opcional) - Tarefa lenta: o cliente não fica bloqueado
+---------------------------------------------------------------------
+  1. Fechar tudo (Ctrl+C) e relançar o agente B com -i:
+         java -jar agent.jar B 9002 1 -i
+     (-i: o agente só responde a cada pedido depois de Enter no seu terminal)
+  2. Relançar os outros agentes, o servidor e a UI, e repetir os passos 3 e 4,
+     mas submeter o grafo DUAS vezes seguidas (input x e depois y).
+
+Esperado:
+  - As duas tarefas ficam paradas na etapa B
+    (o terminal do B mostra "Enter para responder")
+  - O menu da UI continua a responder enquanto isso
+  - Enter no terminal do B -> uma tarefa avança e aparece "[Tarefa #..] concluida"
+  - Enter outra vez -> acaba a segunda
+
+
+---------------------------------------------------------------------
+ERROS COMUNS
+---------------------------------------------------------------------
+  - "Could not find or load main class": não estão na pasta Projeto-SD,
+    ou não compilaram (passo 0).
+  - "Nao foi possivel ligar ao agente": o agente não está a correr,
+    ou o porto está errado.
+  - "Nao existem agentes do tipo X": falta registar um agente desse tipo (passo 3).
+  - "Erro ao ler o grafo": o caminho do ficheiro está errado
+    (é relativo à pasta Projeto-SD, ex: grafos/enunciado.txt).
+  - A tarefa nunca acaba: o N indicado no registo é maior do que o N com
+    que o agente foi lançado (o servidor abre conexões que o agente não atende).

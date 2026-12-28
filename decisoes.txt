@@ -40,3 +40,6 @@ REGRAS GERAIS:
 ->as notificacoes nao tem resposta e usam o id do pedido de submissao a q dizem respeito. Assim o cliente sabe exatamente que tarefa bloqueou ou retomou
 ->sem autenticação, só se aceita registo e login. qualquer outro pedido recebe ERRO + mensagem (nao autenticado, por exemplo)
 ->nao é preciso mensagem de logout, fechar a conexão chega
+
+====================================================================================
+SABER BEM A CLASSE ExecucaoTarefa -> é a class mais importante do projeto
