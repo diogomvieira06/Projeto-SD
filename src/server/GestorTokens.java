@@ -1,0 +1,144 @@
+package server;
+
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.LinkedList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.locks.Condition;
+import java.util.concurrent.locks.ReentrantLock;
+
+public class GestorTokens {
+
+    private static class PedidoEspera {
+        final String cliente;
+        final String instituicao;
+        final Condition cond;
+        boolean concedido = false;
+
+        PedidoEspera(String cliente, String instituicao, Condition cond) {
+            this.cliente = cliente;
+            this.instituicao = instituicao;
+            this.cond = cond;
+        }
+    }
+
+    private final int custoEtapa;        // T
+    private final int limiteCliente;     // LC
+    private final int limiteInstituicao; // LI
+
+    private final ReentrantLock l = new ReentrantLock();
+    private final Map<String, Integer> consumoCliente = new HashMap<>();
+    private final Map<String, Integer> consumoInstituicao = new HashMap<>();
+    private final List<PedidoEspera> espera = new LinkedList<>();
+
+    public GestorTokens(int custoEtapa, int limiteCliente, int limiteInstituicao) {
+        if (custoEtapa <= 0) {
+            throw new IllegalArgumentException("T tem de ser positivo");
+        }
+        if (limiteCliente < custoEtapa || limiteInstituicao < custoEtapa) {
+            throw new IllegalArgumentException("LC e LI tem de ser >= T");
+        }
+        this.custoEtapa = custoEtapa;
+        this.limiteCliente = limiteCliente;
+        this.limiteInstituicao = limiteInstituicao;
+    }
+
+    // Chamado sempre com l fechado
+
+    private boolean podeConsumir(String cliente, String instituicao) {
+        int usadoC = consumoCliente.getOrDefault(cliente, 0);
+        int usadoI = consumoInstituicao.getOrDefault(instituicao, 0);
+        return usadoC + custoEtapa <= limiteCliente
+            && usadoI + custoEtapa <= limiteInstituicao;
+    }
+
+    private void consumir(String cliente, String instituicao) {
+        consumoCliente.put(cliente, consumoCliente.getOrDefault(cliente, 0) + custoEtapa);
+        consumoInstituicao.put(instituicao, consumoInstituicao.getOrDefault(instituicao, 0) + custoEtapa);
+    }
+
+    // Tenta consumir T sem bloquear (permite decidir se notifica bloqueio fora do lock)
+    public boolean tentarAdquirir(String cliente, String instituicao) {
+        l.lock();
+        try {
+            if (!podeConsumir(cliente, instituicao)) {
+                return false;
+            }
+            consumir(cliente, instituicao);
+            return true;
+        } finally {
+            l.unlock();
+        }
+    }
+
+    // Bloqueia até iniciar uma janela que permita consumir ambos os limites
+
+    public void adquirir(String cliente, String instituicao) throws InterruptedException {
+        l.lock();
+        try {
+            if (podeConsumir(cliente, instituicao)) {
+                consumir(cliente, instituicao);
+                return;
+            }
+
+            PedidoEspera pedido = new PedidoEspera(cliente, instituicao, l.newCondition());
+            espera.add(pedido);
+
+            try {
+                while (!pedido.concedido) {
+                    pedido.cond.await();
+                }
+            } catch (InterruptedException e) {
+                if (!pedido.concedido) {
+                    espera.remove(pedido);
+                    throw e;
+                }
+                // Os tokens já foram descontados para este pedido; preserva a interrupção.
+                Thread.currentThread().interrupt();
+            }
+        } finally {
+            l.unlock();
+        }
+    }
+
+    public int novaJanelaCliente(String cliente) {
+        l.lock();
+        try {
+            consumoCliente.put(cliente, 0);
+            return acordarElegiveis(cliente, null);
+        } finally {
+            l.unlock();
+        }
+    }
+
+    public int novaJanelaInstituicao(String instituicao) {
+        l.lock();
+        try {
+            consumoInstituicao.put(instituicao, 0);
+            return acordarElegiveis(null, instituicao);
+        } finally {
+            l.unlock();
+        }
+    }
+
+    // Percorre por ordem de chegada e acorda apenas em quem cabe em ambos os limites
+
+    private int acordarElegiveis(String cliente, String instituicao) {
+        int acordados = 0;
+        Iterator<PedidoEspera> it = espera.iterator();
+        while (it.hasNext()) {
+            PedidoEspera p = it.next();
+            boolean alvo = (cliente == null || p.cliente.equals(cliente))
+                        && (instituicao == null || p.instituicao.equals(instituicao));
+            if (alvo && podeConsumir(p.cliente, p.instituicao)) {
+                consumir(p.cliente, p.instituicao);
+                p.concedido = true;
+                it.remove();
+                p.cond.signal();
+                acordados++;
+            }
+        }
+        return acordados;
+    }
+}
