@@ -31,6 +31,7 @@ public class ExecucaoTarefa {
     private final List<String> inputCliente;//input de entrada
     private final SessaoCliente sessao;
     private final int idPedido;//temos de levar o meso idPedido para o despacher do cliente e entregar a thread que chamou submeter
+    private int idTarefa;
     private final GestorAgentes gestorAgentes;//para obter e devolver conexoes
     private final GestorTokens gestorTokens;
     private final GestorTarefas gestorTarefas;
@@ -99,8 +100,12 @@ public class ExecucaoTarefa {
 
 
 
-    public void iniciar(){
-        gestorTarefas.registar(idPedido, cliente, instituicao, porId.size());
+    // Regista a tarefa e inicia a execução da primeira etapa.
+    public void iniciar() {
+        this.idTarefa = gestorTarefas.registar(
+            idPedido, cliente, instituicao, porId.size()
+        );
+
         lancar(porId.get(idEntrada), inputCliente);
     }
 
@@ -199,7 +204,7 @@ public class ExecucaoTarefa {
         if (notificar) {
             notificar(Tipos.BLOQUEADA, "Tarefa bloqueada por limite de tokens");
         }
-        gestorTarefas.alterarBloqueadas(idPedido, 1);
+        gestorTarefas.alterarBloqueadas(idTarefa, 1);
         return true;
     }
 
@@ -217,7 +222,7 @@ public class ExecucaoTarefa {
             l.unlock();
         }
 
-        gestorTarefas.alterarBloqueadas(idPedido, -1);
+        gestorTarefas.alterarBloqueadas(idTarefa, -1);
         if (notificar) {
             notificar(Tipos.RETOMADA, "Tarefa retomada");
         }
@@ -232,7 +237,7 @@ public class ExecucaoTarefa {
         } finally {
             l.unlock();
         }
-        gestorTarefas.alterarBloqueadas(idPedido, -1);
+        gestorTarefas.alterarBloqueadas(idTarefa, -1);
     }
 
     private void notificar(int tipo, String mensagem) {
@@ -279,14 +284,14 @@ public class ExecucaoTarefa {
 
         // Fora do lock: atualizar registo, enviar o resultado ou lançar as etapas prontas
         if (acabou) {
-            gestorTarefas.remover(idPedido);
+            gestorTarefas.remover(idTarefa);
             try {
                 enviar(new Frame(idPedido, Tipos.RESULTADO, Mensagens.serializarResultado(output)));
             } catch (IOException e) {
                 // serialização em memória: não acontece na prática
             }
         } else {
-            gestorTarefas.incrementarConcluida(idPedido);
+            gestorTarefas.incrementarConcluida(idTarefa);
             for (int i = 0; i < prontas.size(); i++) {
                 lancar(prontas.get(i), inputsProntas.get(i));
             }
@@ -311,7 +316,7 @@ public class ExecucaoTarefa {
         } finally {
             l.unlock();
         }
-        gestorTarefas.remover(idPedido);
+        gestorTarefas.remover(idTarefa);
         try {
             enviar(new Frame(idPedido, Tipos.ERRO, Mensagens.serializarString(mensagem)));
         } catch (IOException e) {

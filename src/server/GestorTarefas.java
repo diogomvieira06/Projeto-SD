@@ -36,11 +36,20 @@ public class GestorTarefas {
 
     private final ReentrantLock l = new ReentrantLock();
     private final Map<Integer, RegistoTarefa> ativas = new LinkedHashMap<>();
+    private int proximoIdTarefa = 1;
 
-    public void registar(int idPedido, String cliente, String instituicao, int totalEtapas) {
+    // Regista uma tarefa e atribui-lhe um identificador global.
+    public int registar(int idPedido, String cliente,
+                       String instituicao, int totalEtapas) {
         l.lock();
         try {
-            ativas.put(idPedido, new RegistoTarefa(idPedido, cliente, instituicao, totalEtapas));
+            int idTarefa = proximoIdTarefa++;
+        
+            ativas.put(idTarefa, new RegistoTarefa(
+                idPedido, cliente, instituicao, totalEtapas
+            ));
+        
+            return idTarefa;
         } finally {
             l.unlock();
         }
