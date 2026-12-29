@@ -20,6 +20,7 @@ public class ClientHandler implements Runnable {
     private final GestorInstituicoes gestorInstituicoes;
     private final GestorAgentes gestorAgentes;
     private final GestorTokens gestorTokens;
+    private final GestorTarefas gestorTarefas;
     private final String adminUser;
     private final String adminPassword;
   
@@ -27,12 +28,15 @@ public class ClientHandler implements Runnable {
     private String nomeUtilizador;
     private String instituicaoUtilizador;
 
-    public ClientHandler(Socket cliente, GestorUtilizadores gestor, GestorInstituicoes gestorInstituicoes, GestorAgentes gestorAgentes, GestorTokens gestorTokens,String adminUser, String adminPassword ) {
+    public ClientHandler(Socket cliente, GestorUtilizadores gestor, GestorInstituicoes gestorInstituicoes,
+                         GestorAgentes gestorAgentes, GestorTokens gestorTokens, GestorTarefas gestorTarefas,
+                         String adminUser, String adminPassword) {
         this.cliente = cliente;
         this.gestor = gestor;
         this.gestorInstituicoes = gestorInstituicoes;
         this.gestorAgentes = gestorAgentes;
         this.gestorTokens = gestorTokens;
+        this.gestorTarefas = gestorTarefas;
         this.adminUser = adminUser;
         this.adminPassword = adminPassword;
     }
@@ -78,28 +82,12 @@ public class ClientHandler implements Runnable {
             case Tipos.SUBMETER ->
                 tratarSubmissao(sessao, id, frame.getDados());
 
-            case Tipos.ESTADO_CLIENTE -> {
-                if (estado == EstadoSessao.NAO_AUTENTICADO) {
-                    enviarErro(sessao, id, "Nao autenticado");
-                } else if (estado != EstadoSessao.CLIENTE) {
-                    enviarErro(sessao, id, "Operacao reservada a clientes");
-                } else {
-                    enviarErro(sessao, id, "Operacao ainda nao implementada");
-                }
-            }
+            case Tipos.ESTADO_CLIENTE -> tratarEstadoCliente(sessao, id);
             case Tipos.ADICIONAR_AGENTE -> tratarAdicionarAgente(sessao, id, frame.getDados());
             case Tipos.REMOVER_AGENTE -> tratarRemoverAgente(sessao, id, frame.getDados());
             case Tipos.NOVA_JANELA_CLIENTE -> tratarNovaJanela(sessao, id, frame.getDados(), true);
             case Tipos.NOVA_JANELA_INSTITUICAO -> tratarNovaJanela(sessao, id, frame.getDados(), false);
-            case Tipos.ESTADO_SISTEMA -> {
-                if (estado == EstadoSessao.NAO_AUTENTICADO) {
-                    enviarErro(sessao, id, "Nao autenticado");
-                } else if (estado != EstadoSessao.ADMIN) {
-                    enviarErro(sessao, id, "Acesso reservado ao administrador");
-                } else {
-                    enviarErro(sessao, id, "Operacao ainda nao implementada");
-                }
-            }
+            case Tipos.ESTADO_SISTEMA -> tratarEstadoSistema(sessao, id);
             default -> {
                 if (estado == EstadoSessao.NAO_AUTENTICADO) {
                     enviarErro(sessao, id, "Nao autenticado");
@@ -341,6 +329,55 @@ public class ClientHandler implements Runnable {
         }
     }
 
+    private void tratarEstadoCliente(SessaoCliente sessao, int id) throws IOException {
+        if (estado == EstadoSessao.NAO_AUTENTICADO) {
+            enviarErro(sessao, id, "Nao autenticado");
+            return;
+        }
+        if (estado != EstadoSessao.CLIENTE) {
+            enviarErro(sessao, id, "Operacao reservada a clientes");
+            return;
+        }
+
+        GestorTokens.ConsumoCliente consumo = gestorTokens.consultarConsumo(nomeUtilizador, instituicaoUtilizador);
+        var tarefas = gestorTarefas.listarPorCliente(nomeUtilizador);
+        Mensagens.EstadoCliente resp = new Mensagens.EstadoCliente(
+            consumo.custoEtapa(),
+            consumo.usadoCliente(),
+            consumo.limiteCliente(),
+            consumo.usadoInstituicao(),
+            consumo.limiteInstituicao(),
+            tarefas
+        );
+        sessao.enviar(new Frame(id, Tipos.ESTADO, Mensagens.serializarEstadoCliente(resp)));
+    }
+
+    private void tratarEstadoSistema(SessaoCliente sessao, int id) throws IOException {
+        if (estado == EstadoSessao.NAO_AUTENTICADO) {
+            enviarErro(sessao, id, "Nao autenticado");
+            return;
+        }
+        if (estado != EstadoSessao.ADMIN) {
+            enviarErro(sessao, id, "Acesso reservado ao administrador");
+            return;
+        }
+
+        GestorTokens.SnapshotTokens snap = gestorTokens.snapshot();
+        var agentes = gestorAgentes.listarAgentes();
+        var tarefas = gestorTarefas.listarTodas();
+        Mensagens.EstadoSistema resp = new Mensagens.EstadoSistema(
+            snap.custoEtapa(),
+            snap.limiteCliente(),
+            snap.limiteInstituicao(),
+            snap.pedidosEmEspera(),
+            agentes,
+            tarefas,
+            snap.consumoClientes(),
+            snap.consumoInstituicoes()
+        );
+        sessao.enviar(new Frame(id, Tipos.ESTADO, Mensagens.serializarEstadoSistema(resp)));
+    }
+
     private void enviarOk(SessaoCliente sessao, int id, String mensagem) throws IOException {
         sessao.enviar(new Frame(id, Tipos.OK, Mensagens.serializarString(mensagem)));
     }
@@ -387,7 +424,7 @@ public class ClientHandler implements Runnable {
             }
         }
     
-        ExecucaoTarefa execucao = new ExecucaoTarefa(pedido.grafo(), pedido.inputs(), sessao, id, gestorAgentes, gestorTokens, nomeUtilizador, instituicaoUtilizador);
+        ExecucaoTarefa execucao = new ExecucaoTarefa(pedido.grafo(), pedido.inputs(), sessao, id, gestorAgentes, gestorTokens, gestorTarefas, nomeUtilizador, instituicaoUtilizador);
         execucao.iniciar();
     }
 }

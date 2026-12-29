@@ -123,25 +123,25 @@ FASE 4 - TOKENS, REMOÇÃO E CONSULTAS             (18 dez -> 22 dez)
 Objetivo: todas as funcionalidades do enunciado implementadas.
 
 Tokens e janelas
-[ ] T, LC e LI configuráveis no servidor
-[ ] Cada etapa consome T tokens do cliente E da instituição
-[ ] A etapa que excede um limite bloqueia até uma nova janela
-[ ] Notificar o cliente quando a tarefa bloqueia e quando retoma
-[ ] Admin inicia uma nova janela para um cliente / uma instituição
+[x] T, LC e LI configuráveis no servidor
+[x] Cada etapa consome T tokens do cliente E da instituição
+[x] A etapa que excede um limite bloqueia até uma nova janela
+[x] Notificar o cliente quando a tarefa bloqueia e quando retoma
+[x] Admin inicia uma nova janela para um cliente / uma instituição
     (acordar só quem pode avançar)
 
 Remoção de agentes
-[ ] Admin remove um agente: não arrancam novas etapas nele
-[ ] Esperar pelos RPCs em curso, fechar as conexões e só depois confirmar
-[ ] Tratar a falha de um agente a meio de um RPC
+[x] Admin remove um agente: não arrancam novas etapas nele
+[x] Esperar pelos RPCs em curso, fechar as conexões e só depois confirmar
+[x] Tratar a falha de um agente a meio de um RPC
 
 Consultas de estado
-[ ] Cliente: as suas tarefas em curso e o consumo face aos limites
-[ ] Admin: agentes registados e o seu estado, entre outras informações
+[x] Cliente: as suas tarefas em curso e o consumo face aos limites
+[x] Admin: agentes registados e o seu estado, entre outras informações
 
 Cliente e UI
-[ ] Biblioteca: notificações assíncronas (listener/callback) e restantes métodos
-[ ] UI: menus completos de cliente e de admin; grafos de exemplo em ficheiros
+[x] Biblioteca: notificações assíncronas (listener/callback) e restantes métodos
+[x] UI: menus completos de cliente e de admin; grafos de exemplo em ficheiros
 
 Concluída quando: as funcionalidades 1 a 7 do enunciado funcionam todas pela UI.
 

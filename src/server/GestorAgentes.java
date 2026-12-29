@@ -1,5 +1,6 @@
 package server;
 
+import common.Mensagens;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -16,6 +17,7 @@ public class GestorAgentes {
     private final Map<String, List<Agente>> agentesPorTipo = new HashMap<>();
     private final Map<String, Condition> livrePorTipo = new HashMap<>();//1 condition por tipo
     private final Map<ConexaoAgente, Agente> donoDaConexao = new HashMap<>();
+    private final List<Agente> agentesEmRemocao = new ArrayList<>();//visiveis em ESTADO_SISTEMA enquanto terminam RPCs
 
     //chamado o lock adquirido
     private Condition condicaoDoTipo(String tipo){
@@ -199,6 +201,7 @@ public class GestorAgentes {
 
             alvo.removendo = true;
             removerDaListaDoTipo(alvo);
+            agentesEmRemocao.add(alvo);
             while(!alvo.livres.isEmpty()){
                 ConexaoAgente c = alvo.livres.removeFirst();
                 donoDaConexao.remove(c);
@@ -214,6 +217,7 @@ public class GestorAgentes {
                 interrompido = true;
             }
 
+            agentesEmRemocao.remove(alvo);
             aFechar.addAll(alvo.paraFechar);
             alvo.paraFechar.clear();
         } finally{
@@ -226,6 +230,30 @@ public class GestorAgentes {
             throw new InterruptedException("Espera pela remocao do agente interrompida");
         }
         return aFechar.size();
+    }
+
+    public List<Mensagens.InfoAgenteMsg> listarAgentes(){
+        l.lock();
+        try{
+            List<Mensagens.InfoAgenteMsg> resultado = new ArrayList<>();
+            for(List<Agente> lista : agentesPorTipo.values()){
+                for(Agente a : lista){
+                    resultado.add(new Mensagens.InfoAgenteMsg(
+                        a.tipo, a.host, a.porto, a.maxConcorrentes,
+                        a.ocupadas, a.livres.size(), "ATIVO"
+                    ));
+                }
+            }
+            for(Agente a : agentesEmRemocao){
+                resultado.add(new Mensagens.InfoAgenteMsg(
+                    a.tipo, a.host, a.porto, a.maxConcorrentes,
+                    a.ocupadas, a.livres.size(), a.falhou ? "FALHOU" : "A_REMOVER"
+                ));
+            }
+            return resultado;
+        } finally{
+            l.unlock();
+        }
     }
 
     //chamado com o lock adquirido

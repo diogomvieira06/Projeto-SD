@@ -33,6 +33,7 @@ public class ExecucaoTarefa {
     private final int idPedido;//temos de levar o meso idPedido para o despacher do cliente e entregar a thread que chamou submeter
     private final GestorAgentes gestorAgentes;//para obter e devolver conexoes
     private final GestorTokens gestorTokens;
+    private final GestorTarefas gestorTarefas;
     private final String cliente;
     private final String instituicao;
 
@@ -53,12 +54,13 @@ public class ExecucaoTarefa {
 
     public ExecucaoTarefa(Grafo grafo, List<String> inputCliente, SessaoCliente sessao,
                           int idPedido, GestorAgentes gestorAgentes, GestorTokens gestorTokens,
-                          String cliente, String instituicao){
+                          GestorTarefas gestorTarefas, String cliente, String instituicao){
         this.inputCliente = List.copyOf(inputCliente);
         this.sessao = sessao;
         this.idPedido = idPedido;
         this.gestorAgentes = gestorAgentes;
         this.gestorTokens = gestorTokens;
+        this.gestorTarefas = gestorTarefas;
         this.cliente = cliente;
         this.instituicao = instituicao;
         
@@ -98,6 +100,7 @@ public class ExecucaoTarefa {
 
 
     public void iniciar(){
+        gestorTarefas.registar(idPedido, cliente, instituicao, porId.size());
         lancar(porId.get(idEntrada), inputCliente);
     }
 
@@ -196,6 +199,7 @@ public class ExecucaoTarefa {
         if (notificar) {
             notificar(Tipos.BLOQUEADA, "Tarefa bloqueada por limite de tokens");
         }
+        gestorTarefas.alterarBloqueadas(idPedido, 1);
         return true;
     }
 
@@ -213,6 +217,7 @@ public class ExecucaoTarefa {
             l.unlock();
         }
 
+        gestorTarefas.alterarBloqueadas(idPedido, -1);
         if (notificar) {
             notificar(Tipos.RETOMADA, "Tarefa retomada");
         }
@@ -227,6 +232,7 @@ public class ExecucaoTarefa {
         } finally {
             l.unlock();
         }
+        gestorTarefas.alterarBloqueadas(idPedido, -1);
     }
 
     private void notificar(int tipo, String mensagem) {
@@ -271,14 +277,16 @@ public class ExecucaoTarefa {
             l.unlock();
         }
 
-        // Fora do lock: enviar o resultado ou lançar as etapas prontas
+        // Fora do lock: atualizar registo, enviar o resultado ou lançar as etapas prontas
         if (acabou) {
+            gestorTarefas.remover(idPedido);
             try {
                 enviar(new Frame(idPedido, Tipos.RESULTADO, Mensagens.serializarResultado(output)));
             } catch (IOException e) {
                 // serialização em memória: não acontece na prática
             }
         } else {
+            gestorTarefas.incrementarConcluida(idPedido);
             for (int i = 0; i < prontas.size(); i++) {
                 lancar(prontas.get(i), inputsProntas.get(i));
             }
@@ -303,6 +311,7 @@ public class ExecucaoTarefa {
         } finally {
             l.unlock();
         }
+        gestorTarefas.remover(idPedido);
         try {
             enviar(new Frame(idPedido, Tipos.ERRO, Mensagens.serializarString(mensagem)));
         } catch (IOException e) {

@@ -17,6 +17,10 @@ import java.util.List;
 
 public class Cliente {
 
+    public interface NotificacaoListener {
+        void aoReceberNotificacao(int idPedido, int tipo, String mensagem);
+    }
+
     private final FramedConnection conexao;
     private final Map<Integer, PedidoPendente> pedidosPendentes;
 
@@ -29,6 +33,8 @@ public class Cliente {
 
     private final Queue<Frame> notificacoes;
     private final Condition temNotificacoes;
+    private NotificacaoListener listener;
+    private Thread threadNotificacoes;
 
     // Inicializa a conexão e os mecanismos de sincronização.
     public Cliente(Socket socket) throws IOException {
@@ -117,6 +123,54 @@ public class Cliente {
             return notificacoes.remove();
         } finally {
             l.unlock();
+        }
+    }
+
+    // Regista (ou remove com null) um listener assíncrono para notificações.
+    // As callbacks são invocadas numa thread própria e fora do lock do Cliente.
+    public void definirListenerNotificacoes(NotificacaoListener novoListener) {
+        l.lock();
+        try {
+            this.listener = novoListener;
+            temNotificacoes.signalAll();
+            if (novoListener != null && (threadNotificacoes == null || !threadNotificacoes.isAlive())) {
+                threadNotificacoes = new Thread(this::executarNotificacoes, "cliente-notificacoes");
+                threadNotificacoes.setDaemon(true);
+                threadNotificacoes.start();
+            }
+        } finally {
+            l.unlock();
+        }
+    }
+
+    private void executarNotificacoes() {
+        while (true) {
+            Frame n;
+            NotificacaoListener cb;
+            l.lock();
+            try {
+                while (notificacoes.isEmpty() && !fechado && listener != null) {
+                    temNotificacoes.await();
+                }
+                if (listener == null || (notificacoes.isEmpty() && fechado)) {
+                    return;
+                }
+                n = notificacoes.remove();
+                cb = listener;
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            } finally {
+                l.unlock();
+            }
+
+            String mensagem;
+            try {
+                mensagem = Mensagens.desserializarString(n.getDados());
+            } catch (IOException e) {
+                mensagem = "";
+            }
+            cb.aoReceberNotificacao(n.getId(), n.getTipo(), mensagem);
         }
     }
 
@@ -273,6 +327,34 @@ public class Cliente {
         }
 
         return mensagem;
+    }
+
+    // Consulta as tarefas em curso e o consumo de tokens do cliente e da sua instituição.
+    public Mensagens.EstadoCliente consultarEstadoCliente()
+            throws IOException, InterruptedException {
+
+        Frame resposta = this.enviarPedido(Tipos.ESTADO_CLIENTE, new byte[0]);
+        if (resposta.getTipo() == Tipos.ERRO) {
+            throw new IOException(Mensagens.desserializarString(resposta.getDados()));
+        }
+        if (resposta.getTipo() != Tipos.ESTADO) {
+            throw new IOException("Resposta inesperada do servidor");
+        }
+        return Mensagens.desserializarEstadoCliente(resposta.getDados());
+    }
+
+    // Consulta o estado global do sistema (apenas administrador).
+    public Mensagens.EstadoSistema consultarEstadoSistema()
+            throws IOException, InterruptedException {
+
+        Frame resposta = this.enviarPedido(Tipos.ESTADO_SISTEMA, new byte[0]);
+        if (resposta.getTipo() == Tipos.ERRO) {
+            throw new IOException(Mensagens.desserializarString(resposta.getDados()));
+        }
+        if (resposta.getTipo() != Tipos.ESTADO) {
+            throw new IOException("Resposta inesperada do servidor");
+        }
+        return Mensagens.desserializarEstadoSistema(resposta.getDados());
     }
 
     // Fecha a ligação e espera que o dispatcher termine.

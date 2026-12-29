@@ -25,6 +25,7 @@ public class Servidor {
         GestorUtilizadores gestorUtilizadores = new GestorUtilizadores(gestorInstituicoes);
         GestorAgentes gestorAgentes = new GestorAgentes();
         GestorTokens gestorTokens = new GestorTokens(custoEtapa, limiteCliente, limiteInstituicao);
+        GestorTarefas gestorTarefas = new GestorTarefas();
 
         try (ServerSocket servidor = new ServerSocket(porto)) {
             System.out.println("Servidor iniciado na porta " + porto
@@ -39,7 +40,7 @@ public class Servidor {
 
                 ClientHandler clientHandler = new ClientHandler(
                     cliente, gestorUtilizadores, gestorInstituicoes,
-                    gestorAgentes, gestorTokens, adminUser, adminPassword);
+                    gestorAgentes, gestorTokens, gestorTarefas, adminUser, adminPassword);
                 Thread t = new Thread(clientHandler, "client-" + contadorClientes);
                 t.start();
             }

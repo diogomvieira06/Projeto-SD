@@ -141,4 +141,43 @@ public class GestorTokens {
         }
         return acordados;
     }
+
+    public record ConsumoCliente(int custoEtapa, int usadoCliente, int limiteCliente,
+                                 int usadoInstituicao, int limiteInstituicao) {}
+
+    public record SnapshotTokens(int custoEtapa, int limiteCliente, int limiteInstituicao,
+                                 int pedidosEmEspera,
+                                 Map<String, Integer> consumoClientes,
+                                 Map<String, Integer> consumoInstituicoes) {}
+
+    public ConsumoCliente consultarConsumo(String cliente, String instituicao) {
+        l.lock();
+        try {
+            return new ConsumoCliente(
+                custoEtapa,
+                consumoCliente.getOrDefault(cliente, 0),
+                limiteCliente,
+                consumoInstituicao.getOrDefault(instituicao, 0),
+                limiteInstituicao
+            );
+        } finally {
+            l.unlock();
+        }
+    }
+
+    public SnapshotTokens snapshot() {
+        l.lock();
+        try {
+            return new SnapshotTokens(
+                custoEtapa,
+                limiteCliente,
+                limiteInstituicao,
+                espera.size(),
+                Map.copyOf(consumoCliente),
+                Map.copyOf(consumoInstituicao)
+            );
+        } finally {
+            l.unlock();
+        }
+    }
 }

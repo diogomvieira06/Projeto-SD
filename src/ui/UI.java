@@ -1,7 +1,6 @@
 package ui;
 
 import client.Cliente;
-import common.Frame;
 import common.Grafo;
 import common.Mensagens;
 import common.Tipos;
@@ -94,22 +93,9 @@ public class UI {
     }
 
     private static void menuCliente(Cliente cliente, Scanner scanner) {
-        Thread leitorNotificacoes = new Thread(() -> {
-            try {
-                while (true) {
-                    Frame n = cliente.receberNotificacao();
-                    String mensagem = Mensagens.desserializarString(n.getDados());
-                    String estado = Tipos.nome(n.getTipo());
-                    System.out.println("\n[Notificacao pedido #" + n.getId() + "] " + estado + ": " + mensagem);
-                }
-            } catch (IOException e) {
-                // ligação fechada ao terminar sessão
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-        }, "ui-notificacoes");
-        leitorNotificacoes.setDaemon(true);
-        leitorNotificacoes.start();
+        cliente.definirListenerNotificacoes((idPedido, tipo, mensagem) ->
+            System.out.println("\n[Notificacao pedido #" + idPedido + "] " + Tipos.nome(tipo) + ": " + mensagem)
+        );
 
         while(true) {
             System.out.println("==========================\n" +
@@ -127,15 +113,44 @@ public class UI {
                     submeterTarefa(cliente, scanner);
                 }
                 case "2" -> {
-                    System.out.println("Escolheu Consultar Tarefas");
+                    try {
+                        Mensagens.EstadoCliente estado = cliente.consultarEstadoCliente();
+                        if (estado.tarefas().isEmpty()) {
+                            System.out.println("Nao tem tarefas em curso.");
+                        } else {
+                            System.out.println("Tarefas em curso:");
+                            for (Mensagens.InfoTarefaMsg t : estado.tarefas()) {
+                                System.out.println("  Pedido #" + t.idPedido()
+                                    + " | estado=" + t.estado()
+                                    + " | progresso=" + t.concluidas() + "/" + t.total()
+                                    + " | etapas bloqueadas=" + t.bloqueadas());
+                            }
+                        }
+                    } catch (IOException e) {
+                        System.out.println("Erro: " + e.getMessage());
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        return;
+                    }
                 }
 
                 case "3" -> {
-                    System.out.println("Escolheu Tokens");
+                    try {
+                        Mensagens.EstadoCliente estado = cliente.consultarEstadoCliente();
+                        System.out.println("Custo por etapa (T): " + estado.custoEtapa());
+                        System.out.println("Cliente: " + estado.usadoCliente() + "/" + estado.limiteCliente() + " tokens usados");
+                        System.out.println("Instituicao: " + estado.usadoInstituicao() + "/" + estado.limiteInstituicao() + " tokens usados");
+                    } catch (IOException e) {
+                        System.out.println("Erro: " + e.getMessage());
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        return;
+                    }
                 }
 
                 case "0" -> {
                     System.out.println("Escolheu Terminar Sessão");
+                    cliente.definirListenerNotificacoes(null);
                     return;
                 }
 
@@ -237,7 +252,48 @@ public class UI {
                 }
 
                 case "5" -> {
-                    System.out.println("Escolheu Consultar estado do sistema");
+                    try {
+                        Mensagens.EstadoSistema estado = cliente.consultarEstadoSistema();
+                        System.out.println("--- ESTADO DO SISTEMA ---");
+                        System.out.println("Parametros: T=" + estado.custoEtapa()
+                            + ", LC=" + estado.limiteCliente()
+                            + ", LI=" + estado.limiteInstituicao()
+                            + ", etapas em espera por tokens=" + estado.pedidosEmEspera());
+
+                        System.out.println("Agentes:");
+                        if (estado.agentes().isEmpty()) {
+                            System.out.println("  (nenhum)");
+                        } else {
+                            for (Mensagens.InfoAgenteMsg a : estado.agentes()) {
+                                System.out.println("  [" + a.estado() + "] tipo=" + a.tipo()
+                                    + " " + a.host() + ":" + a.porto()
+                                    + " | ocupadas=" + a.ocupadas()
+                                    + "/" + a.maxConcorrentes()
+                                    + " (livres=" + a.livres() + ")");
+                            }
+                        }
+
+                        System.out.println("Tarefas em curso:");
+                        if (estado.tarefas().isEmpty()) {
+                            System.out.println("  (nenhuma)");
+                        } else {
+                            for (Mensagens.InfoTarefaMsg t : estado.tarefas()) {
+                                System.out.println("  Pedido #" + t.idPedido()
+                                    + " (" + t.cliente() + "@" + t.instituicao() + ")"
+                                    + " | estado=" + t.estado()
+                                    + " | progresso=" + t.concluidas() + "/" + t.total()
+                                    + " | bloqueadas=" + t.bloqueadas());
+                            }
+                        }
+
+                        System.out.println("Consumo por cliente: " + estado.consumoClientes());
+                        System.out.println("Consumo por instituicao: " + estado.consumoInstituicoes());
+                    } catch (IOException e) {
+                        System.out.println("Erro: " + e.getMessage());
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        return;
+                    }
                 }
 
                 case "0" -> {
