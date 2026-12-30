@@ -10,6 +10,8 @@ import java.util.concurrent.locks.ReentrantLock;
 
 public class GestorTokens {
 
+    //Representa um pedido de espera de um cliente
+    // Cada pedido tem uma condição associada para que o cliente possa esperar até que seja acordado
     private static class PedidoEspera {
         final String cliente;
         final String instituicao;
@@ -46,6 +48,8 @@ public class GestorTokens {
 
     // Chamado sempre com l fechado
 
+
+    // Verifica se é possível consumir T sem ultrapassar os limites de cliente e instituição
     private boolean podeConsumir(String cliente, String instituicao) {
         int usadoC = consumoCliente.getOrDefault(cliente, 0);
         int usadoI = consumoInstituicao.getOrDefault(instituicao, 0);
@@ -82,9 +86,11 @@ public class GestorTokens {
                 return;
             }
 
+            //nao ha tokens disponiveis, adiciona o pedido à lista de espera e aguarda até que seja acordado
             PedidoEspera pedido = new PedidoEspera(cliente, instituicao, l.newCondition());
             espera.add(pedido);
 
+            //concedido significa que o pedido foi acordado e os tokens já foram descontados, então não é necessário remover da lista de espera
             try {
                 while (!pedido.concedido) {
                     pedido.cond.await();
@@ -102,11 +108,12 @@ public class GestorTokens {
         }
     }
 
+    //poe o consumo a 0 e percorre a lista de espera por ordem de chegada, acordando apenas quem cabe em ambos os limites
     public int novaJanelaCliente(String cliente) {
         l.lock();
         try {
             consumoCliente.put(cliente, 0);
-            return acordarElegiveis(cliente, null);
+            return acordarElegiveis(cliente, null);//so olha para etapas deste cliente
         } finally {
             l.unlock();
         }
@@ -116,14 +123,14 @@ public class GestorTokens {
         l.lock();
         try {
             consumoInstituicao.put(instituicao, 0);
-            return acordarElegiveis(null, instituicao);
+            return acordarElegiveis(null, instituicao);//olha para etapas de qualquer cliente desta instituicao
         } finally {
             l.unlock();
         }
     }
 
-    // Percorre por ordem de chegada e acorda apenas em quem cabe em ambos os limites
 
+    // Percorre por ordem de chegada e acorda apenas em quem cabe em ambos os limites
     private int acordarElegiveis(String cliente, String instituicao) {
         int acordados = 0;
         Iterator<PedidoEspera> it = espera.iterator();
@@ -131,6 +138,7 @@ public class GestorTokens {
             PedidoEspera p = it.next();
             boolean alvo = (cliente == null || p.cliente.equals(cliente))
                         && (instituicao == null || p.instituicao.equals(instituicao));
+
             if (alvo && podeConsumir(p.cliente, p.instituicao)) {
                 consumir(p.cliente, p.instituicao);
                 p.concedido = true;
@@ -142,6 +150,8 @@ public class GestorTokens {
         return acordados;
     }
 
+    //record é uma forma curta de declarar um class q só serve para guardar dados
+    //é mais rapido fazer assim, porque não é necessário criar getters, setters, equals, hashcode, toString, etc
     public record ConsumoCliente(int custoEtapa, int usadoCliente, int limiteCliente,
                                  int usadoInstituicao, int limiteInstituicao) {}
 
@@ -165,6 +175,7 @@ public class GestorTokens {
         }
     }
 
+    // copia atual do estado do gestor de tokens
     public SnapshotTokens snapshot() {
         l.lock();
         try {

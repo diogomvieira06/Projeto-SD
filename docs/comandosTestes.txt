@@ -1,0 +1,117 @@
+=====================================================================
+ COMO CORRER OS TESTES DE DESEMPENHO
+=====================================================================
+
+Todos os comandos são para correr dentro da pasta Projeto-SD (cd Projeto-SD).
+São precisos 5 terminais: 3 agentes, servidor e programa de carga.
+Não é preciso a UI: o programa de carga faz de clientes e regista os agentes.
+
+
+---------------------------------------------------------------------
+PREPARAÇÃO (fazer uma vez antes dos testes)
+---------------------------------------------------------------------
+
+1. Compilar (qualquer terminal)
+
+   Windows (PowerShell):
+     javac -d out (Get-ChildItem -Recurse src -Filter *.java).FullName
+   Linux/Mac:
+     javac -d out $(find src -name "*.java")
+
+2. Lançar os agentes (terminais 1, 2 e 3)
+
+     java -jar agent.jar A 9001 2
+     java -jar agent.jar B 9002 1
+     java -jar agent.jar C 9003 1
+
+3. Lançar o servidor com tokens muito altos (terminal 4)
+   Argumentos: porto T LC LI -> nenhuma tarefa bloqueia por falta de tokens
+
+     java -cp out server.Servidor 9000 1 1000000000 1000000000
+
+4. Registar os agentes (terminal 5)
+   Só uma vez por cada arranque do servidor.
+
+     java -cp out tests.Carga agentes A:9001:2 B:9002:1 C:9003:1
+
+   Todos os testes seguintes correm no terminal 5.
+
+Formato do programa de carga:
+     java -cp out tests.Carga <carga> <clientes> <threads> <pedidos> [grafo]
+
+     carga:    consultas | submeter | misto (80% consultas, 20% submissões)
+     clientes: número de clientes (cada um com a sua conexão)
+     threads:  threads por cliente
+     pedidos:  pedidos medidos por thread (+10% de aquecimento, não contados)
+     grafo:    ficheiro do grafo (por defeito grafos/enunciado.txt)
+
+Notas:
+  - Correr cada comando 3 vezes e usar a média.
+  - Descartar a primeira corrida a seguir a arrancar o servidor (aquecimento do Java).
+  - Confirmar sempre "erros: 0".
+  - Copiar as linhas "CSV;..." para uma folha de cálculo.
+
+
+---------------------------------------------------------------------
+CENÁRIO 1 - DIFERENTES TIPOS DE OPERAÇÕES (5 clientes x 2 threads)
+---------------------------------------------------------------------
+
+Só consultas de estado (não usam agentes):
+     java -cp out tests.Carga consultas 5 2 20000
+
+Submissões do grafo sequencial (A -> B -> C):
+     java -cp out tests.Carga submeter 5 2 500 grafos/sequencial.txt
+
+Submissões do grafo do enunciado (4 etapas):
+     java -cp out tests.Carga submeter 5 2 500
+
+Submissões do grafo paralelo (5 etapas, 3 RPCs ao agente A):
+     java -cp out tests.Carga submeter 5 2 500 grafos/paralelo.txt
+
+Carga mista (80% consultas, 20% submissões):
+     java -cp out tests.Carga misto 5 2 2000
+
+
+---------------------------------------------------------------------
+CENÁRIO 2 - ESCALABILIDADE (grafo do enunciado, 2 threads, 500 pedidos)
+---------------------------------------------------------------------
+
+     java -cp out tests.Carga submeter 1 2 500
+     java -cp out tests.Carga submeter 2 2 500
+     java -cp out tests.Carga submeter 5 2 500
+     java -cp out tests.Carga submeter 10 2 500
+     java -cp out tests.Carga submeter 20 2 500
+     java -cp out tests.Carga submeter 50 2 500
+
+---------------------------------------------------------------------
+CENÁRIO 3 - CLIENTE QUE NÃO CONSOME AS RESPOSTAS
+---------------------------------------------------------------------
+
+Usa um 6.º terminal para os clientes maus (tests.ClienteMau): cada um
+autentica-se e envia consultas sem parar, sem nunca ler as respostas.
+O servidor deve desligá-lo quando a fila de saída da sessão enche (100).
+
+1. Referência, sem clientes maus (terminal 5):
+
+     java -cp out tests.Carga misto 5 2 2000
+
+2. Com clientes maus durante a carga:
+
+   Terminal 6 - lançar 30 clientes maus seguidos (PowerShell):
+     for ($i = 0; $i -lt 30; $i++) { java -cp out tests.ClienteMau }
+
+   Terminal 5 - LOGO A SEGUIR, correr a mesma carga:
+     java -cp out tests.Carga misto 5 2 2000
+
+   (Um só cliente mau é desligado em centésimas de segundo; o ciclo garante
+    que há clientes maus a atuar durante toda a medição.)
+
+   Linux/Mac (terminal 6):
+     for i in $(seq 30); do java -cp out tests.ClienteMau; done
+
+O que verificar:
+  - Terminal 6: "Ligacao fechada pelo servidor apos X pedidos e Y s" para cada cliente mau
+  - Terminal 4 (servidor): "Fila de respostas cheia" para cada cliente mau
+  - Terminal 5: "erros: 0" e débito/latências próximos da referência
+
+Repetir referência e ensaio com clientes maus 3 vezes, alternadamente.

@@ -4,3 +4,14 @@ out/
 .vscode/
 *.iml
 .DS_Store
+
+# LaTeX (o PDF final não é ignorado)
+*.aux
+*.log
+*.out
+*.toc
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.bbl
+*.blg

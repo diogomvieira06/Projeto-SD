@@ -157,12 +157,12 @@ Ponto 8 - redução da comunicação com o coordenador
 [ ] Implementar (se houver tempo) ou pelo menos descrever a proposta
 
 Avaliação de desempenho
-[ ] Scripts para lançar o servidor e vários agentes
-[ ] Programa de testes que gera carga (vários clientes e threads)
-[ ] Cenário: cargas com diferentes tipos de operações
-[ ] Cenário: escalabilidade (aumentar o número de clientes)
-[ ] Cenário: robustez (cliente que não lê as respostas)
-[ ] Medir latência e débito; fazer tabelas e gráficos
+[X] Scripts para lançar o servidor e vários agentes
+[X] Programa de testes que gera carga (vários clientes e threads)
+[X] Cenário: cargas com diferentes tipos de operações
+[X] Cenário: escalabilidade (aumentar o número de clientes)
+[X] Cenário: robustez (cliente que não lê as respostas)
+[X] Medir latência e débito; fazer tabelas e gráficos
 [ ] Se usarmos IA para os testes: guardar os prompts e a validação em docs/ia/
 
 Correções
