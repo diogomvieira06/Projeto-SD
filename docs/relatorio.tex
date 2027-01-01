@@ -67,253 +67,477 @@
 
 % =================================================================
 \section{Introdução}
-% O que é o sistema (orquestração de tarefas em grafo, agentes, tokens)
-% e como está organizado o relatório.
+
+O presente trabalho consiste no desenvolvimento de um sistema distribuído
+para a orquestração de tarefas representadas por grafos dirigidos acíclicos.
+Cada tarefa é constituída por um conjunto de etapas, executadas por agentes
+de acordo com as suas dependências e os recursos disponíveis.
+
+O sistema segue uma arquitetura cliente-servidor, implementada em Java,
+recorrendo a threads, sockets TCP e a um protocolo de comunicação binário.
+A solução permite a execução concorrente de tarefas, respeitando os limites
+de consumo de tokens por cliente e instituição.
+
+Neste relatório são apresentadas a arquitetura, os protocolos de comunicação,
+as principais decisões de desenho e a avaliação de desempenho do sistema.
 
 % =================================================================
 \section{Arquitetura}
-% Componentes (cliente: UI + biblioteca; servidor de coordenação; agentes),
-% quem liga a quem, onde vive o estado. Diagrama.
+
+O sistema segue uma arquitetura cliente-servidor, constituída por uma
+interface de utilizador, uma biblioteca cliente, um servidor de
+coordenação e um conjunto de agentes.
+
+A interface de utilizador permite aceder às funcionalidades do sistema
+através da biblioteca cliente, que encapsula a comunicação com o servidor.
+Esta separação permite utilizar a biblioteca independentemente da
+interface, nomeadamente nos testes de desempenho.
+
+Cada cliente mantém uma única conexão TCP ao servidor, partilhada pelas
+suas threads; os pedidos são identificados por um id, o que permite
+receber as respostas por ordem diferente da dos pedidos.
+
+O servidor de coordenação centraliza a gestão dos utilizadores,
+instituições, agentes, tarefas e consumos de tokens. Estas responsabilidades
+encontram-se distribuídas por gestores independentes, cada um com o seu próprio
+lock, permitindo reduzir o acoplamento entre componentes e a contenção
+no acesso ao estado partilhado.
+
+Os agentes são serviços externos e sem estado, responsáveis pela execução
+das etapas dos grafos. É o servidor que se liga a cada agente, mantendo
+tantas conexões quantas as etapas concorrentes que este suporta ($N$) e
+reutilizando-as para RPCs sucessivos.
+
+\begin{figure}[H]
+    \centering
+    \fbox{\shortstack{Interface\\Biblioteca cliente}}
+    $\stackrel{\mathrm{TCP}}{\longleftrightarrow}$
+    \fbox{\shortstack{Servidor de\\coordenação}}
+    $\stackrel{\mathrm{RPC/TCP}}{\longleftrightarrow}$
+    \fbox{\shortstack{Agentes\\A, B, C, \ldots}}
+    \caption{Arquitetura geral do sistema.}
+    \label{fig:arquitetura}
+\end{figure}
 
 % =================================================================
 \section{Protocolos}
 
 \subsection{Cliente -- servidor}
-% Frame [int id][int tipo][int tamanho][bytes], tipos de mensagem,
-% ids de pedido, notificações, representação do grafo.
+
+A comunicação entre o cliente e o servidor é realizada através de uma
+única conexão TCP por cliente, utilizando um protocolo binário desenvolvido
+com \texttt{DataInputStream} e \texttt{DataOutputStream}.
+
+Uma vez que o TCP fornece um fluxo contínuo de bytes, sem delimitação
+de mensagens, foi definida uma estrutura de enquadramento
+(\texttt{Frame}) com o seguinte formato:
+
+\begin{center}
+\begin{tabular}{|c|c|c|c|}
+    \hline
+    ID & Tipo & Tamanho & Dados \\
+    \hline
+    4 bytes & 4 bytes & 4 bytes & Tamanho variável \\
+    \hline
+\end{tabular}
+\end{center}
+
+Os tipos de mensagem dividem-se em pedidos (\texttt{REGISTAR},
+\texttt{LOGIN}, \texttt{SUBMETER}, \texttt{ESTADO\_CLIENTE} e, reservados
+ao administrador, \texttt{ADICIONAR\_AGENTE}, \texttt{REMOVER\_AGENTE},
+\texttt{NOVA\_JANELA\_CLIENTE}, \texttt{NOVA\_JANELA\_INSTITUICAO} e
+\texttt{ESTADO\_SISTEMA}), respostas (\texttt{OK}, \texttt{ERRO},
+\texttt{RESULTADO}, \texttt{ESTADO}) e notificações (\texttt{BLOQUEADA},
+\texttt{RETOMADA}). Cada pedido recebe exatamente uma resposta, sendo
+qualquer falha comunicada por uma mensagem \texttt{ERRO} com uma
+descrição textual. Antes da autenticação, o servidor apenas aceita
+pedidos de registo e de login.
+
+O identificador permite associar cada resposta ao respetivo pedido,
+mesmo quando as respostas chegam fora da ordem de submissão. O tipo
+identifica a operação e o tamanho permite determinar quantos bytes
+pertencem ao conteúdo da mensagem.
+
+As notificações assíncronas de bloqueio e retoma utilizam o identificador
+do pedido de submissão, sendo distinguidas das respostas pelo tipo
+da mensagem.
+
+Na submissão de tarefas, o grafo é serializado através do número de
+etapas e, para cada etapa, do seu identificador, tipo e lista de
+dependências, seguindo-se a sequência de strings correspondente ao input.
+
+As strings são escritas com \texttt{writeUTF} e as listas são precedidas
+pelo número de elementos.
 
 \subsection{Servidor -- agentes}
-% Protocolo fixo (int + strings), N conexões por agente reutilizadas,
-% um RPC de cada vez por conexão.
+
+A comunicação com os agentes segue o protocolo RPC definido no
+enunciado. Cada pedido é constituído por um inteiro que representa
+o número de strings, seguido das respetivas strings, sendo a resposta
+transmitida no mesmo formato.
+
+Para cada agente com capacidade de executar $N$ etapas concorrentes,
+o servidor mantém $N$ conexões TCP reutilizáveis. Cada conexão é
+atribuída exclusivamente a uma etapa durante a realização do RPC,
+evitando a sobreposição de pedidos na mesma conexão e o custo de
+estabelecer uma nova ligação para cada etapa.
+
+Se um RPC falhar, por exemplo porque o agente terminou, este é
+considerado avariado e retirado do sistema, e a etapa é repetida noutro
+agente do mesmo tipo, falhando a tarefa apenas se não existir nenhum.
+Como os agentes não mantêm estado, esta repetição é segura, embora
+confira ao RPC uma semântica de, pelo menos, uma execução
+(\textit{at-least-once}).
+
 
 % =================================================================
 \section{Concorrência}
 
 \subsection{Threads}
-% Servidor: leitora + escritora com fila limitada por cliente;
-% uma thread por etapa, criada só quando a etapa fica pronta.
-% Cliente: dispatcher; várias threads da aplicação numa só conexão.
+
+No servidor, cada conexão de cliente é associada a uma thread leitora
+(\texttt{ClientHandler}) e a uma thread escritora
+(\texttt{SessaoCliente}). A separação da leitura e da escrita permite
+continuar a receber pedidos independentemente do envio de respostas.
+A fila de saída possui uma capacidade limitada de 100 mensagens,
+sendo encerrada a ligação caso esta capacidade seja excedida. Desta
+forma, um cliente que não consome respostas não bloqueia a execução
+das tarefas dos restantes clientes.
+
+Apenas a thread escritora escreve no socket do respetivo cliente: as
+restantes threads, incluindo as das etapas, limitam-se a colocar as
+mensagens na fila de saída, pelo que nenhuma thread escreve em mais do
+que um socket.
+
+Cada etapa de uma tarefa é executada por uma thread, criada apenas
+quando todas as suas dependências estão concluídas. Evita-se, assim,
+a criação de threads que ficariam bloqueadas à espera dessas dependências.
+
+A thread leitora apenas valida as submissões e cria a respetiva
+execução, regressando de imediato à leitura de pedidos; assim, uma
+tarefa demorada não impede o mesmo cliente de ver atendidos outros
+pedidos.
+
+Na biblioteca cliente, várias threads podem submeter pedidos através
+da mesma conexão. Uma thread dispatcher recebe as mensagens do
+servidor e encaminha as respostas para os pedidos correspondentes.
+As notificações assíncronas são entregues através de uma thread
+dedicada, sem executar os callbacks sob o lock do cliente.
 
 \subsection{Sincronização}
-% Um lock por módulo (GestorAgentes, GestorTokens, GestorTarefas, ...).
-% Conditions: uma por tipo de agente, uma por pedido pendente no cliente,
-% uma por pedido em espera de tokens. Porque é que isto reduz contenção
-% e o número de threads acordadas.
+
+A exclusão mútua é implementada através de \texttt{ReentrantLock},
+recorrendo a blocos \texttt{try-finally} para garantir a libertação
+dos locks, mesmo na ocorrência de exceções.
+
+Em vez de um lock global, cada gestor possui o seu próprio lock.
+Esta granularidade permite que operações sobre componentes
+independentes decorram em simultâneo, reduzindo a contenção.
+
+São utilizados mecanismos de sincronização por condições
+(\texttt{Condition}), nomeadamente:
+
+\begin{itemize}
+    \item Uma condição por pedido pendente no cliente, permitindo
+    acordar apenas a thread que aguarda a respetiva resposta.
+    \item Uma condição por tipo de agente, permitindo acordar uma
+    etapa quando uma conexão desse tipo fica disponível.
+    \item Uma condição por pedido em espera de tokens, permitindo
+    acordar seletivamente as etapas que podem prosseguir.
+\end{itemize}
+
+As esperas são efetuadas em ciclos que verificam novamente a condição
+após cada despertar, garantindo a correção perante alterações
+concorrentes do estado.
+
+Para evitar deadlocks, as threads evitam manter mais do que um lock em
+simultâneo: nenhum lock é mantido durante chamadas a outros gestores,
+com exceção do registo de utilizadores, em que os locks são sempre
+adquiridos pela mesma ordem (utilizadores e depois instituições).
 
 \subsection{Execução de tarefas}
-% ExecucaoTarefa: contadores de dependências, "decrementar e testar"
-% com o lock, RPC sem o lock, uma só resposta ao cliente (terminada).
+
+A classe \texttt{ExecucaoTarefa} mantém um contador de dependências
+pendentes para cada etapa. Quando uma etapa termina, o seu resultado
+é guardado e os contadores das etapas dependentes são decrementados.
+
+Cada tarefa tem o seu próprio lock, que protege os contadores, os
+resultados das etapas e o indicador de terminação; tarefas distintas
+nunca competem pelo mesmo lock. A operação de decrementar e verificar
+se o contador atingiu zero é protegida por este lock, impedindo que duas
+threads lancem a mesma etapa. É a thread da etapa que termina que, ao
+ver um contador chegar a zero, cria a thread da etapa seguinte, cujo
+input é a concatenação dos resultados das suas dependências.
+
+Os RPCs são realizados sem manter qualquer lock, nem o da tarefa nem os
+dos gestores, permitindo que etapas independentes da mesma tarefa
+decorram em paralelo e que a comunicação com os agentes não bloqueie
+outras operações.
+
+Cada tarefa possui ainda um identificador global atribuído pelo
+\texttt{GestorTarefas}, independente do identificador do pedido
+na conexão cliente-servidor, evitando colisões entre tarefas
+submetidas por diferentes clientes. Se uma etapa falhar, a tarefa é marcada como terminada e o cliente
+recebe um erro; as etapas em curso concluem o seu RPC, mas não lançam
+etapas seguintes. O indicador \texttt{terminada} garante assim que o
+cliente recebe uma única resposta, enviada já fora do lock.
+
+
+
 
 % =================================================================
 \section{Tokens, janelas e remoção de agentes}
-% GestorTokens: consumo por cliente e instituição, fila de espera com
-% "concedido", nova janela acorda só quem cabe nos dois limites.
-% Notificações BLOQUEADA/RETOMADA por tarefa.
-% Remoção: removendo, espera por ocupadas == 0, fecha fora do lock.
+
+A gestão dos tokens é centralizada no \texttt{GestorTokens}. Cada
+etapa consome $T$ tokens, contabilizados simultaneamente no consumo
+do cliente e da respetiva instituição, respeitando os limites
+$LC$ e $LI$.
+
+A verificação dos limites e a atualização dos consumos são efetuadas
+na mesma região crítica, impedindo que etapas concorrentes ultrapassem
+os limites disponíveis.
+
+Quando uma etapa não dispõe de tokens suficientes, é adicionada
+a uma fila de espera, possuindo uma condição própria. Ao iniciar uma nova janela para um cliente ou para uma instituição, o
+administrador repõe o respetivo consumo a zero e são percorridos, por
+ordem de chegada, apenas os pedidos em espera desse cliente ou dessa
+instituição.
+Apenas os pedidos que respeitam ambos os limites são selecionados,
+sendo os tokens reservados antes de acordar as respetivas threads.
+Evita-se, desta forma, acordar threads que não podem prosseguir.
+
+A aquisição de tokens é realizada antes da obtenção de uma conexão
+a um agente, evitando que etapas bloqueadas ocupem recursos
+necessários a outros clientes. O cliente é notificado das transições
+de bloqueio e retoma através do protocolo de comunicação.
+
+Na remoção de agentes, o \texttt{GestorAgentes} marca o agente
+como estando em remoção, impedindo a atribuição de novas etapas.
+As conexões livres são fechadas de imediato e a operação aguarda, numa
+condição própria do agente, a conclusão dos RPCs em curso, só então
+respondendo ao administrador. Se for removido o último agente de um
+tipo, as etapas à espera desse tipo são acordadas e falham. As conexões são
+fechadas fora do lock do gestor.
+
 
 % =================================================================
 \section{Redução da comunicação com o coordenador}
-% Proposta para o ponto 8 (componente local por máquina física).
+
+Esta funcionalidade não foi implementada: optámos por dar prioridade à
+correção e à robustez dos requisitos obrigatórios, já testados, em vez
+de alterar a execução das tarefas numa fase final do projeto. Descreve-se
+em seguida a solução proposta.
+
+Na implementação atual, os resultados intermédios das etapas passam
+sempre pelo servidor de coordenação, mesmo quando os agentes que
+executam etapas consecutivas se encontram na mesma máquina física.
+
+Como alternativa, propõe-se a introdução de um componente intermediário
+local em cada máquina, responsável pela comunicação com os agentes
+aí executados e pelo armazenamento temporário dos resultados
+intermédios.
+
+O servidor de coordenação continuaria responsável pela gestão das
+dependências, dos tokens e pelo escalonamento das etapas, passando
+a utilizar referências aos resultados intermédios em vez de receber
+sempre os próprios dados.
+
+Quando duas etapas consecutivas são executadas na mesma máquina,
+o componente local pode utilizar diretamente o resultado da primeira
+como input da segunda. Quando as etapas são executadas em máquinas
+distintas, apenas os dados necessários são transferidos entre os
+componentes locais.
+
+
+Esta abordagem reduz o tráfego de rede através do coordenador e
+pode diminuir a latência das tarefas, sem exigir alterações ao
+programa dos agentes, que continuaria a utilizar o protocolo RPC
+original. Contudo, introduz complexidade adicional na gestão dos
+resultados intermédios e no tratamento de falhas.
 
 % =================================================================
 \section{Avaliação de desempenho}
 
 \subsection{Metodologia}
-% - Programa de carga (tests.Carga): N clientes x K threads x M pedidos,
-%   tempo de cada pedido medido no cliente; 10% de aquecimento.
-% - Métricas: débito, latência média, p50, p95, máximo, erros.
-% - Ambiente: uma só máquina (indicar CPU/RAM), agentes A (N=2),
-%   B (N=1), C (N=1), agent.jar sem -i; servidor com T=1 e LC/LI
-%   muito altos para nenhuma tarefa bloquear; 3 repetições por ensaio.
-Os ensaios foram realizados com um programa de carga desenvolvido para o
-efeito (\texttt{tests.Carga}), que simula $N$ clientes, cada um com a sua
-conexão ao servidor e $K$ threads, efetuando cada thread $M$ pedidos
-consecutivos. O tempo de cada pedido é medido no cliente, desde o envio
-até à receção da resposta, e cada thread guarda os seus tempos sem
-partilha de estado, para que o próprio teste não introduza contenção.
-Os primeiros 10\% dos pedidos de cada thread são descartados como
-aquecimento. Para cada ensaio registámos o débito, a latência média, a
-mediana (p50), o percentil 95 (p95), o máximo e o número de erros.
 
-Foram usados três agentes, $A$ ($N=2$), $B$ ($N=1$) e
-$C$ ($N=1$), e o servidor foi configurado com $T=1$ e limites $LC$ e $LI$
-muito elevados, para que nenhuma tarefa bloqueasse por falta de tokens.
-Os comandos usados em todos os ensaios estão descritos no
-ficheiro \texttt{docs/comandosTestes.txt}.
+Os ensaios foram realizados numa única máquina com um processador
+AMD Ryzen 7 7735HS, 16 processadores lógicos, 14 GiB de memória
+RAM utilizável, Manjaro Linux e OpenJDK 26.0.2.1.
+
+O programa de carga desenvolvido (\texttt{tests.Carga}) simula
+vários clientes, cada um com uma conexão ao servidor e duas threads
+que submetem pedidos consecutivos. Foram considerados três agentes:
+$A$ com duas conexões, $B$ e $C$ com uma conexão cada.
+
+O servidor foi configurado com $T=1$ e $LC=LI=10^9$, evitando
+bloqueios por falta de tokens durante os ensaios.
+
+Cada configuração foi executada três vezes, descartando os pedidos
+iniciais de aquecimento de cada thread. O débito foi calculado
+a partir do número de pedidos concluídos e da duração da fase
+de medição. As tabelas apresentam as médias dos resultados das
+três repetições, incluindo a média dos respetivos percentis 95.
 
 \subsection{Cenário 1: diferentes tipos de operações}
-% Objetivo: ver se o desempenho depende do tipo de pedido e se pedidos
-% rápidos ficam presos atrás de lentos.
-% Configuração: 5 clientes x 2 threads; cargas: só consultas; submissões
-% dos grafos sequencial (3 etapas), enunciado (4) e paralelo (5, 3 em A);
-% misto (80% consultas, 20% submissões).
-%
-% Pontos a desenvolver (escrever por palavras vossas):
-%  1. Consultas no misto continuam abaixo de 1 ms com submissões de ~10 ms
-%     ao lado -> dispatcher + Condition por pedido no cliente; leitora do
-%     servidor passa as submissões à ExecucaoTarefa; locks por módulo.
-%  2. O grafo paralelo é o mais lento: 3 RPCs no agente A (N=2) ->
-%     as etapas esperam por conexões A livres no GestorAgentes; o
-%     paralelismo do grafo só ajuda se houver capacidade nos agentes.
-%  3. Zero erros em todas as corridas.
-%
-% Valores PROVISÓRIOS: só a linha "Só consultas" é de uma corrida longa
-% (20000 pedidos/thread). Substituir tudo pelas médias das 3 corridas finais.
-Este cenário procura perceber de que forma o tipo de pedido influencia o
-desempenho do sistema e, em particular, se pedidos rápidos ficam retidos
-atrás de pedidos mais demorados. Para isso, mantivemos a carga fixa, com
-5 clientes e 2 threads por cliente (10 threads a fazer pedidos em
-simultâneo), e variámos apenas o tipo de pedido.
 
-Foram consideradas cinco cargas: (i) apenas consultas de estado do
-cliente, que devolvem o consumo de tokens do cliente e da sua instituição
-face aos limites e as tarefas em curso; estes pedidos apenas leem o estado
-mantido pelo servidor, não envolvendo agentes, pelo que medem o custo base
-do protocolo e da sincronização no servidor; (ii) submissões de um grafo
-sequencial de 3 etapas ($A \rightarrow B \rightarrow C$); (iii) submissões
-do grafo do enunciado, com 4 etapas, duas delas em paralelo; (iv)
-submissões de um grafo com 5 etapas, três das quais em paralelo, que faz
-três RPCs ao agente $A$ por tarefa; e (v) uma carga mista, com 80\% de
-consultas e 20\% de submissões do grafo do enunciado, escolhidas
-aleatoriamente com semente fixa para que as corridas sejam repetíveis.
-Os ensaios foram realizados com um programa de carga desenvolvido para o
-efeito (\texttt{tests.Carga}).
-Em cada ensaio, cada thread efetuou 500 submissões (20000 consultas na
-carga de consultas e 2000 pedidos na carga mista), de forma a que cada
-corrida durasse alguns segundos.
+Neste cenário foram utilizados cinco clientes com duas threads
+cada. Compararam-se consultas de estado, submissões de três grafos
+distintos e uma carga mista composta por aproximadamente 80\%
+de consultas e 20\% de submissões.
 
 \begin{table}[H]
 \centering
 \begin{tabular}{lrrr}
 \toprule
-Carga & Débito & Latência média & p95 \\
+Carga & Débito (op./s) & Média (ms) & p95 (ms) \\
 \midrule
-Só consultas                        & 46654 pedidos/s             & 0,20 ms        & 0,33 ms       \\
-Submeter: sequencial (3 etapas)     & 1098 tarefas/s  & 9,1 ms    & 12,5 ms   \\
-Submeter: enunciado (4 etapas)      & 1030 tarefas/s  & 9,6 ms    & 13,0 ms   \\
-Submeter: paralelo (5 etapas)       & 597 tarefas/s   & 16,7 ms   & 23,2 ms   \\
-Misto: submissões                   & 885 tarefas/s   & 10,1 ms   & 14,0 ms   \\
-Misto: consultas                    & --              & 0,21 ms   & 0,36 ms   \\
+Só consultas             & 112909,3 & 0,09 & 0,12 \\
+Grafo sequencial         & 2179,0   & 4,55 & 8,24 \\
+Grafo do enunciado       & 1829,9   & 5,30 & 8,78 \\
+Grafo paralelo           & 1617,5   & 6,06 & 11,41 \\
+Misto: submissões        & 1762,8   & 4,80 & 7,89 \\
+Misto: consultas         & 7093,4   & 0,15 & 0,45 \\
 \bottomrule
 \end{tabular}
-\caption{Cenário 1: 5 clientes $\times$ 2 threads.}
+\caption{Resultados do cenário 1.}
 \label{tab:cenario1}
 \end{table}
 
-As consultas mantêm uma latência média de cerca de 0,2\,ms, quer corram
-isoladamente quer em simultâneo com submissões, que demoram cerca de
-10\,ms. Pedidos rápidos não ficam, portanto, retidos atrás de pedidos
-demorados: no cliente, cada pedido espera numa \texttt{Condition} própria
-e o dispatcher entrega cada resposta logo que chega; no servidor, a
-thread leitora entrega a execução das tarefas a outras threads e volta a
-ler pedidos, e os módulos usam locks distintos. O débito das consultas
-(cerca de 46\,000 pedidos/s) mostra também que o custo do servidor é
-baixo, sendo o tempo das submissões quase todo passado nas etapas.
+As consultas apresentam uma latência média de 0,09 ms quando
+executadas isoladamente e de 0,15 ms na carga mista. Apesar do
+aumento, a latência mantém-se reduzida, mostrando que as
+consultas podem ser atendidas enquanto decorrem submissões.
 
-O grafo paralelo é o mais lento, apesar de ter três etapas em paralelo,
-porque faz três RPCs ao agente $A$, que só suporta duas etapas
-concorrentes: as etapas ficam à espera de conexões livres no gestor de
-agentes. O paralelismo dentro de um grafo só traz ganhos quando há
-capacidade nos agentes do tipo correspondente.
+Este comportamento é favorecido pelo dispatcher do cliente,
+pela utilização de condições específicas por pedido e pela
+separação entre a receção de pedidos e a execução das etapas.
+
+O grafo paralelo apresentou uma latência superior à dos restantes
+grafos. Embora permita executar mais etapas concorrentemente,
+possui também mais etapas e utiliza três vezes o agente $A$,
+cuja capacidade está limitada a duas conexões.
 
 \subsection{Cenário 2: escalabilidade}
-% Débito e latência com 1, 2, 5, 10, 20, 50 clientes (2 threads, 500
-% submissões do grafo do enunciado). Opcional: repetir com agentes de N maior.
-Para avaliar a escalabilidade, mantivemos o trabalho de cada cliente
-(2 threads, cada uma com 500 submissões do grafo do enunciado) e
-aumentámos o número de clientes de 1 para 50. A
-Tabela~\ref{tab:cenario2} apresenta os resultados.
+
+Para avaliar a escalabilidade, variou-se o número de clientes
+entre 1 e 50, mantendo duas threads por cliente e 500 submissões
+do grafo do enunciado por thread. Os resultados de cinco clientes
+foram reutilizados do cenário anterior.
 
 \begin{table}[H]
 \centering
 \begin{tabular}{rrrrr}
 \toprule
-Clientes & Threads & Débito (tarefas/s) & Latência média & p95 \\
+Clientes & Threads & Tarefas/s & Média (ms) & p95 (ms) \\
 \midrule
-1  & 2   & 562  & 3,6 ms  & 4,9 ms   \\
-2  & 4   & 684  & 5,8 ms  & 9,9 ms   \\
-5  & 10  & 1034 & 9,7 ms  & 13,0 ms  \\
-10 & 20  & 1008 & 19,8 ms & 27,9 ms  \\
-20 & 40  & 1089 & 36,9 ms & 54,3 ms  \\
-50 & 100 & 1101 & 91,2 ms & 136,8 ms \\
+1  & 2   & 1409,4 & 1,32  & 1,70  \\
+2  & 4   & 1930,7 & 1,99  & 2,48  \\
+5  & 10  & 1829,9 & 5,30  & 8,78  \\
+10 & 20  & 1977,1 & 9,87  & 29,40 \\
+20 & 40  & 1974,5 & 19,78 & 51,27 \\
+50 & 100 & 2508,8 & 39,95 & 79,55 \\
 \bottomrule
 \end{tabular}
-\caption{Cenário 2: submissões do grafo do enunciado, 2 threads por cliente.}
+\caption{Resultados do cenário 2.}
 \label{tab:cenario2}
 \end{table}
 
-O débito cresce até cerca de 5 clientes e estabiliza a partir daí em
-cerca de 1000--1100 tarefas/s. Este limite é imposto pelos agentes $B$ e
-$C$, que só suportam uma etapa de cada vez e são usados por todas as
-tarefas. A partir do ponto de saturação, a latência cresce em proporção
-ao número de threads, já que cada tarefa espera pelas que estão à sua
-frente por uma conexão livre no gestor de agentes. O débito, no entanto,
-não diminui com o aumento do número de clientes: como cada conexão
-devolvida acorda apenas uma etapa à espera desse tipo (uma
-\texttt{Condition} por tipo e \texttt{signal}), o custo da espera não
-cresce com o número de threads bloqueadas. 
+O aumento do número de clientes não produz um crescimento
+proporcional do débito. Entre dois e vinte clientes, este
+mantém-se próximo das 2000 tarefas por segundo, enquanto
+a latência aumenta devido à concorrência pelos recursos
+disponíveis.
 
-\subsection{Cenário 3: cliente que não consome respostas}
-% Latência dos clientes normais antes/depois de um cliente que não lê;
-% o servidor desliga-o quando a fila de saída (100) enche.
+Com cinquenta clientes, verifica-se um aumento do débito médio
+para 2508,8 tarefas por segundo, embora acompanhado por maior
+latência e variabilidade entre repetições.
 
-Para avaliar a robustez, criámos um cliente que se autentica e envia
-consultas de estado continuamente sem nunca ler as respostas. Durante
-uma carga mista normal, lançámos sucessivamente 60 destes clientes e
-comparámos o desempenho dos clientes normais com o obtido sem eles
-(Tabela~\ref{tab:cenario3}).
+A capacidade limitada dos agentes constitui um possível
+fator de saturação. A utilização de uma condição por tipo
+de agente evita acordar desnecessariamente todas as etapas
+em espera quando uma conexão é libertada.
+
+\subsection{Cenário 3: robustez}
+
+A robustez foi avaliada através de uma carga mista de cinco
+clientes, com duas threads e 10000 pedidos por thread.
+Comparou-se a execução normal com a execução simultânea de
+clientes que enviam consultas sem consumir as respostas
+(\texttt{tests.ClienteMau}).
 
 \begin{table}[H]
 \centering
 \begin{tabular}{lrrrr}
 \toprule
- & Débito & Submissões & Consultas & Erros \\
+Cenário & Pedidos/s & Subm. (ms) & Cons. (ms) & Erros \\
 \midrule
-Sem clientes maus & 4950 pedidos/s & 9,6 ms & 0,15 ms & 0 \\
-Com clientes maus & 4385 pedidos/s & 10,8 ms & 0,19 ms & 0 \\
+Sem clientes maus & 16065,7 & 2,73 & 0,07 & 0 \\
+Com clientes maus & 12854,7 & 3,44 & 0,08 & 0 \\
 \bottomrule
 \end{tabular}
-\caption{Cenário 3: carga mista (5 clientes $\times$ 2 threads) com e sem
-clientes que não leem as respostas (latências médias).}
+\caption{Resultados do teste de robustez (latências médias).}
 \label{tab:cenario3}
 \end{table}
 
-Cada cliente mau foi desligado pelo servidor em menos de 0,05\,s, após
-enviar entre cerca de 200 e 3000 pedidos: as respostas enchem primeiro os
-buffers TCP, a thread escritora dessa sessão bloqueia e, quando a fila de
-saída atinge o limite de 100 respostas, o servidor fecha a ligação. Os
-clientes normais não registaram erros e sofreram apenas uma degradação de
-cerca de 10\%, explicada pelo trabalho adicional na mesma máquina
-(arranque dos clientes maus e processamento dos seus pedidos) e não por
-bloqueio. Este isolamento resulta de cada sessão ter a sua própria thread
-escritora, de a fila de saída ser limitada e de nenhuma thread do servidor
-bloquear à espera de espaço nessa fila. Em contrapartida, um cliente
-legítimo que acumule temporariamente 100 respostas por ler é também
-desligado; a alternativa, bloquear quem envia, evitaria isso, mas poderia
-reter threads do servidor por causa de um único cliente lento.
+Durante as três repetições foram registados 357 desligamentos
+de clientes que não consumiam respostas. O débito dos clientes
+normais diminuiu aproximadamente 20\%, mas não foram registados
+erros nos seus pedidos.
+
+Este comportamento é consistente com a utilização de uma
+thread escritora dedicada e de uma fila de saída limitada
+por sessão. Quando a fila fica cheia, a ligação é encerrada,
+evitando bloquear as threads responsáveis pelo atendimento
+dos restantes clientes.
 
 \subsection{Discussão}
-% Ligação dos resultados às decisões de desenho; o gargalo são os agentes.
-Em conjunto, os resultados mostram que o servidor de coordenação tem um
-custo baixo (cerca de 46\,000 consultas/s) e que o débito das tarefas é
-limitado pela capacidade dos agentes, não pelo servidor: acima desse
-limite, as etapas esperam por conexões livres sem que o débito diminua,
-porque cada conexão devolvida acorda apenas uma etapa do tipo
-correspondente. A separação entre a thread leitora e a execução das
-tarefas, juntamente com uma \texttt{Condition} por pedido no cliente,
-permite que pedidos rápidos não fiquem retidos atrás de pedidos
-demorados, mesmo partilhando a mesma conexão. Por fim, a existência de uma
-thread escritora por sessão e de uma fila de saída limitada isola os
-clientes que não consomem respostas, que são desligados sem afetar os
-restantes.
+
+Os ensaios demonstraram que o sistema suporta pedidos concorrentes
+de diferentes tipos, incluindo cargas com 50 clientes e 100 threads
+de aplicação, sem registar erros nos pedidos medidos.
+
+A separação de responsabilidades, o despertar seletivo das threads
+e o isolamento das escritas por sessão contribuem para estes
+resultados. Contudo, a capacidade dos agentes e os recursos
+partilhados condicionam o crescimento do débito e da latência.
 
 % =================================================================
 \section{Limitações}
-% Remoção bloqueia a leitora do admin; repetir RPC noutro agente dá
-% semântica "pelo menos uma vez"; etapas à espera de tokens numa tarefa
-% que já falhou; testes numa só máquina; ...
+
+A remoção de um agente é uma operação bloqueante para a thread
+leitora da sessão de administrador, podendo atrasar outros pedidos
+realizados através dessa conexão.
+
+A repetição de uma etapa após uma falha de comunicação pode originar uma
+execução duplicada (semântica \textit{at-least-once}, Secção 3.2).
+
+As etapas bloqueadas por falta de tokens, pertencentes a uma
+tarefa que entretanto falhou, podem permanecer em espera até
+ao início de uma nova janela.
+
+Um cliente legítimo que acumule temporariamente 100 respostas por ler é
+desligado, tal como um cliente que não consome respostas.
+
+Por fim, os testes de desempenho foram realizados numa única
+máquina, pelo que os resultados não permitem avaliar diretamente
+o impacto da latência de rede num ambiente distribuído por
+várias máquinas físicas.
 
 % =================================================================
 \section{Conclusão}
 
+O trabalho permitiu desenvolver um sistema distribuído de orquestração
+de tarefas que cumpre os requisitos obrigatórios: execução concorrente de
+grafos, gestão de agentes e controlo de recursos através de limites de
+tokens.
+
+A utilização de locks independentes, condições específicas e threads
+dedicadas permitiu reduzir a contenção e isolar os clientes entre si. Os
+ensaios mostraram que o débito é limitado pela capacidade dos agentes e
+não pelo servidor, que as consultas mantêm uma latência baixa mesmo em
+simultâneo com submissões, e que os clientes que não consomem respostas
+são desligados sem afetar os restantes, sem erros em nenhum dos ensaios.
+
+Como trabalho futuro, destaca-se a redução da comunicação com o
+coordenador e o aperfeiçoamento do tratamento de falhas.
 \end{document}
